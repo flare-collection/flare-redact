@@ -14,7 +14,7 @@
  *   audit.report();                                          // counts only, safe to log
  */
 import { compilePolicy, type RedactOptions } from './index.js';
-import { printfStrings } from './printf.js';
+import { CONSOLE_METHODS, printedArgs, type ConsoleMethod } from './printf.js';
 import type { Finding } from './engine.js';
 
 /** The parts of an OpenTelemetry `Meter` an audit uses. */
@@ -174,7 +174,6 @@ export function createAudit(opts: AuditOptions = {}): Audit {
   };
 }
 
-type ConsoleMethod = 'log' | 'info' | 'warn' | 'error' | 'debug';
 
 /**
  * Count what `console.*` would redact without changing what it prints. Each
@@ -187,17 +186,22 @@ export function shadowConsole(
   target: Console = console,
   { enforce = false }: { enforce?: boolean } = {},
 ): () => void {
-  const sink = target as unknown as Record<ConsoleMethod, (...args: unknown[]) => void>;
+  const sink = target as unknown as Partial<Record<ConsoleMethod, (...args: unknown[]) => void>>;
   const original = new Map<ConsoleMethod, (...args: unknown[]) => void>();
-  for (const name of ['log', 'info', 'warn', 'error', 'debug'] as ConsoleMethod[]) {
-    const fn = sink[name].bind(target);
-    original.set(name, fn);
+  for (const name of CONSOLE_METHODS) {
+    const method = sink[name];
+    if (typeof method !== 'function') continue;
+    const fn = method.bind(target);
+    original.set(name, method);
     const source = `console.${name}`;
     sink[name] = enforce
-      ? (...args: unknown[]) => fn(...printfStrings(args).map((arg) => audit.redact(arg, source)))
+      ? (...args: unknown[]) => fn(...printedArgs(name, args, (arg) => audit.redact(arg, source)))
       : (...args: unknown[]) => {
           try {
-            for (const arg of printfStrings(args)) audit.observe(arg, source);
+            printedArgs(name, args, (arg) => {
+              audit.observe(arg, source);
+              return arg;
+            });
           } catch {
             // Counting must never break logging.
           }

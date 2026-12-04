@@ -55,6 +55,227 @@
     ],
     "redact": "sk-ant-***"
   },
+  "assignment/24-languages": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 20,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 34,
+        "line": 2,
+        "risk": "critical",
+        "start": 21
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 53,
+        "line": 3,
+        "risk": "critical",
+        "start": 35
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 76,
+        "line": 4,
+        "risk": "critical",
+        "start": 54
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 99,
+        "line": 5,
+        "risk": "critical",
+        "start": 77
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 124,
+        "line": 6,
+        "risk": "critical",
+        "start": 100
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 141,
+        "line": 7,
+        "risk": "critical",
+        "start": 125
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 159,
+        "line": 8,
+        "risk": "critical",
+        "start": 142
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 176,
+        "line": 9,
+        "risk": "critical",
+        "start": 160
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 197,
+        "line": 10,
+        "risk": "critical",
+        "start": 177
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 213,
+        "line": 11,
+        "risk": "critical",
+        "start": 198
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 230,
+        "line": 12,
+        "risk": "critical",
+        "start": 214
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 256,
+        "line": 13,
+        "risk": "critical",
+        "start": 231
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 276,
+        "line": 14,
+        "risk": "critical",
+        "start": 257
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 294,
+        "line": 15,
+        "risk": "critical",
+        "start": 277
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 318,
+        "line": 16,
+        "risk": "critical",
+        "start": 295
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 341,
+        "line": 17,
+        "risk": "critical",
+        "start": 319
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 361,
+        "line": 18,
+        "risk": "critical",
+        "start": 342
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 384,
+        "line": 19,
+        "risk": "critical",
+        "start": 362
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 404,
+        "line": 20,
+        "risk": "critical",
+        "start": 385
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 433,
+        "line": 21,
+        "risk": "critical",
+        "start": 405
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 450,
+        "line": 22,
+        "risk": "critical",
+        "start": 434
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 467,
+        "line": 23,
+        "risk": "critical",
+        "start": 451
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 493,
+        "line": 24,
+        "risk": "critical",
+        "start": 468
+      }
+    ],
+    "redact": "password = ***\n密码: ***\nपासवर्ड: ***\ncontraseña = ***\nكلمة المرور: ***\nmot de passe = ***\nsenha: ***\nпароль: ***\nパスワード: ***\nPasswort = ***\n비밀번호: ***\nşifre: ***\nparola chiave = ***\nرمز عبور: ***\nhasło = ***\nключ доступу: ***\nwachtwoord = ***\nmật khẩu: ***\nkata sandi = ***\nรหัสผ่าน: ***\nκωδικός πρόσβασης: ***\nסיסמא: ***\nşifrə: ***\ncheie secretă = ***"
+  },
   "assignment/azerbaijani": {
     "findings": [
       {
@@ -167,6 +388,48 @@
     ],
     "redact": "client_secret: \"***\""
   },
+  "assignment/quoted-escaped-quote": {
+    "findings": [
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 22,
+        "line": 1,
+        "risk": "critical",
+        "start": 2
+      }
+    ],
+    "redact": "{\"password\":\"***\",\"user\":\"bob\"}"
+  },
+  "assignment/quoted-passphrase": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 41,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "password = \"***\" next"
+  },
+  "assignment/quoted-unterminated": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 16,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "password=\"*** and more"
+  },
   "assignment/russian": {
     "findings": [
       {
@@ -180,6 +443,70 @@
       }
     ],
     "redact": "пароль: ***"
+  },
+  "assignment/single-quoted-passphrase": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 27,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "secret: '***', user: 'bob'"
+  },
+  "assignment/spaced-phrases": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 24,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      },
+      {
+        "column": 27,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 45,
+        "line": 1,
+        "risk": "critical",
+        "start": 26
+      },
+      {
+        "column": 48,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 69,
+        "line": 1,
+        "risk": "critical",
+        "start": 47
+      },
+      {
+        "column": 72,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 90,
+        "line": 1,
+        "risk": "critical",
+        "start": 71
+      },
+      {
+        "column": 93,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 115,
+        "line": 1,
+        "risk": "critical",
+        "start": 92
+      }
+    ],
+    "redact": "mot de passe = ***; mật khẩu: ***; كلمة المرور: ***; رمز عبور: ***; kata  sandi\t= ***"
   },
   "assignment/too-short": {
     "findings": [],
@@ -488,6 +815,52 @@
       }
     ],
     "redact": "address: [REDACTED ADDRESS]"
+  },
+  "cookie/header": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.95,
+        "detector": "cookie_header",
+        "end": 73,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "Cookie: ***\nnext line"
+  },
+  "cookie/json-value": {
+    "findings": [
+      {
+        "column": 3,
+        "confidence": 0.95,
+        "detector": "cookie_header",
+        "end": 21,
+        "line": 1,
+        "risk": "critical",
+        "start": 2
+      }
+    ],
+    "redact": "{\"cookie\": \"***\", \"ua\": \"curl\"}"
+  },
+  "cookie/prose-untouched": {
+    "findings": [],
+    "redact": "I like this cookie: chocolate chip"
+  },
+  "cookie/set-cookie": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.95,
+        "detector": "cookie_header",
+        "end": 53,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "set-cookie: ***"
   },
   "crypto/btc-address": {
     "findings": [
@@ -2212,6 +2585,34 @@
       "host": "api.example.com"
     }
   },
+  "keys/phrase-object": {
+    "findings": [
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "kata sandi",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "mot de passe",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "mật khẩu",
+        "risk": "critical"
+      }
+    ],
+    "redact": {
+      "kata sandi": "***",
+      "mot de passe": "***",
+      "mật khẩu": "***",
+      "title": "open"
+    }
+  },
   "keys/redact-keys-normalised": {
     "findings": [
       {
@@ -2583,6 +2984,20 @@
       }
     ],
     "redact": "sk-***"
+  },
+  "openai/project-key-full-length": {
+    "findings": [
+      {
+        "column": 13,
+        "confidence": 0.92,
+        "detector": "openai_key",
+        "end": 176,
+        "line": 1,
+        "risk": "critical",
+        "start": 12
+      }
+    ],
+    "redact": "OPENAI says sk-*** is live"
   },
   "openrouter/key": {
     "findings": [
@@ -3192,6 +3607,29 @@
       }
     ],
     "redact": "sntryu_***"
+  },
+  "session/query-string": {
+    "findings": [
+      {
+        "column": 11,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 38,
+        "line": 1,
+        "risk": "critical",
+        "start": 10
+      },
+      {
+        "column": 44,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 65,
+        "line": 1,
+        "risk": "critical",
+        "start": 43
+      }
+    ],
+    "redact": "GET /cart?session_id=*** and JSESSIONID=***"
   },
   "slack/token": {
     "findings": [

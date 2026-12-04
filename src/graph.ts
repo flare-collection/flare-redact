@@ -1,3 +1,5 @@
+const INDEX = /^(?:0|[1-9][0-9]*)$/;
+
 type StringMapper = (value: string) => string;
 
 /**
@@ -40,14 +42,123 @@ export function bytesText(value: ArrayBuffer | ArrayBufferView): string {
   return out;
 }
 
-function isAtomicObject(value: object): boolean {
+type Constructor = abstract new (...args: never[]) => object;
+
+/** A global constructor, or undefined where the runtime has none. */
+function globalClass(name: string): Constructor | undefined {
+  const value = (globalThis as Record<string, unknown>)[name];
+  return typeof value === 'function' ? (value as Constructor) : undefined;
+}
+
+/**
+ * Built-ins whose state lives in internal slots: a copy made from their
+ * prototype has none of it and throws when it is used or printed, and there is
+ * no readable data in them to mask. A walk passes them through as they are.
+ */
+const OPAQUE: readonly Constructor[] = [
+  'WeakRef', 'FinalizationRegistry', 'SharedArrayBuffer', 'Blob', 'ReadableStream', 'WritableStream',
+  'TransformStream', 'AbortController', 'AbortSignal', 'MessagePort', 'MessageChannel', 'BroadcastChannel',
+].map(globalClass).filter((ctor): ctor is Constructor => ctor !== undefined);
+
+const HEADERS = globalClass('Headers');
+const FORM_DATA = globalClass('FormData');
+const REQUEST = globalClass('Request');
+const RESPONSE = globalClass('Response');
+
+/** Values a walk returns as they are instead of copying. */
+export function isAtomicObject(value: object): boolean {
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === Array.prototype || proto === null) return false;
   return value instanceof Date
     || value instanceof RegExp
     || value instanceof Promise
     || value instanceof WeakMap
     || value instanceof WeakSet
     || value instanceof ArrayBuffer
-    || ArrayBuffer.isView(value);
+    || ArrayBuffer.isView(value)
+    || OPAQUE.some((ctor) => value instanceof ctor);
+}
+
+/**
+ * Headers, FormData, Request and Response keep their data in internal slots,
+ * where a property walk cannot see it. This is that data as a plain object a
+ * walk can read and mask: a Headers or FormData becomes name → value (or the
+ * values of a repeated name), so `authorization` and `cookie` are masked by
+ * name; a Request or Response becomes its method or status, url and headers.
+ * Its body is a stream that cannot be read without consuming it, so it is left
+ * out. Returns undefined for anything else.
+ */
+export function slotView(value: object): Record<string, unknown> | undefined {
+  if (HEADERS && value instanceof HEADERS) return entriesView(value as unknown as Iterable<[string, unknown]>);
+  if (FORM_DATA && value instanceof FORM_DATA) return entriesView(value as unknown as Iterable<[string, unknown]>);
+  if (REQUEST && value instanceof REQUEST) {
+    const request = value as unknown as Request;
+    return { method: request.method, url: request.url, headers: request.headers };
+  }
+  if (RESPONSE && value instanceof RESPONSE) {
+    const response = value as unknown as Response;
+    return { status: response.status, statusText: response.statusText, url: response.url, headers: response.headers };
+  }
+  return undefined;
+}
+
+function entriesView(entries: Iterable<[string, unknown]>): Record<string, unknown> {
+  const view: Record<string, unknown> = {};
+  for (const [name, entry] of entries) {
+    const prior = Object.prototype.hasOwnProperty.call(view, name) ? view[name] : undefined;
+    const next = prior === undefined ? entry : Array.isArray(prior) ? [...prior, entry] : [prior, entry];
+    Object.defineProperty(view, name, { value: next, writable: true, enumerable: true, configurable: true });
+  }
+  return view;
+}
+
+/**
+ * The masked view of a Headers or FormData turned back into one. A Request or
+ * Response stays the plain object its view is. So does a Headers whose masked
+ * value a header cannot hold (a placeholder outside Latin-1), rather than fail.
+ */
+export function fromSlotView(original: object, masked: unknown): unknown {
+  if (!masked || typeof masked !== 'object') return masked;
+  const Rebuild = HEADERS && original instanceof HEADERS ? HEADERS : FORM_DATA && original instanceof FORM_DATA ? FORM_DATA : undefined;
+  if (!Rebuild) return masked;
+  try {
+    const out = new (Rebuild as unknown as new () => { append(name: string, value: unknown): void })();
+    for (const [name, entry] of Object.entries(masked)) {
+      for (const one of Array.isArray(entry) ? entry : [entry]) out.append(name, one);
+    }
+    return out;
+  } catch {
+    return masked;
+  }
+}
+
+/**
+ * The own enumerable properties a walk copies, each as a data descriptor. A
+ * getter is read once, as JSON.stringify would read it, and its value is
+ * walked like any other: copying the getter instead would let a later reader
+ * call it and get the unmasked value, and leaving it out loses the field. A
+ * getter that throws, and a setter alone, are left out.
+ */
+export function ownDataProperties(source: object, skipIndices = false): Array<[string | symbol, PropertyDescriptor]> {
+  const out: Array<[string | symbol, PropertyDescriptor]> = [];
+  for (const key of Reflect.ownKeys(source)) {
+    if (skipIndices && typeof key === 'string' && (key === 'length' || INDEX.test(key))) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if (!descriptor?.enumerable) continue;
+    if ('value' in descriptor) {
+      out.push([key, descriptor]);
+      continue;
+    }
+    if (!descriptor.get) continue;
+    let value: unknown;
+    try {
+      value = descriptor.get.call(source);
+    } catch {
+      continue;
+    }
+    out.push([key, { value, writable: true, enumerable: true, configurable: true }]);
+  }
+  return out;
 }
 
 /**
@@ -124,6 +235,13 @@ export function mapGraph(
 
     if (isAtomicObject(value)) return value;
 
+    const view = slotView(value);
+    if (view) {
+      const out = fromSlotView(value, walk(view, hot));
+      cache.set(value, out);
+      return out;
+    }
+
     if (value instanceof Map) {
       const out = new Map<unknown, unknown>();
       cache.set(value, out);
@@ -160,8 +278,6 @@ export function mapGraph(
   return walk(input, startHot && rule !== undefined);
 }
 
-const INDEX = /^(?:0|[1-9][0-9]*)$/;
-
 function copyEnumerable(
   source: object,
   target: object,
@@ -174,10 +290,7 @@ function copyEnumerable(
   // property can be assigned instead of defined, which is several times faster.
   const proto = Object.getPrototypeOf(target);
   const plain = proto === Object.prototype || proto === null;
-  for (const key of Reflect.ownKeys(source)) {
-    if (skipIndices && typeof key === 'string' && (key === 'length' || INDEX.test(key))) continue;
-    const descriptor = Object.getOwnPropertyDescriptor(source, key);
-    if (!descriptor?.enumerable || !('value' in descriptor)) continue;
+  for (const [key, descriptor] of ownDataProperties(source, skipIndices)) {
     const raw = descriptor.value as unknown;
     const next = walk(raw, hot || (typeof key === 'string' && rule !== undefined && rule.matches(key)));
     if (plain && key !== '__proto__' && descriptor.writable && descriptor.configurable) {

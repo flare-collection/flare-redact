@@ -185,6 +185,28 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
   });
 }
 
+/**
+ * Read an upstream body the gateway must hold whole to restore it, failing
+ * once it passes `maxBytes` instead of buffering whatever the upstream sends.
+ */
+async function readUpstream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new HttpError(502, 'ERR_RESPONSE_TOO_LARGE', `upstream response exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  // As Response.text() decodes: UTF-8, a leading byte order mark dropped.
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 // `BodyInit` only admits ArrayBuffer-backed views, while a Node Buffer is typed
 // over ArrayBufferLike. Node never allocates a Buffer on a SharedArrayBuffer, so
 // this narrowing is exact, and the view shares memory rather than copying it.
@@ -405,6 +427,15 @@ export function createGateway(config: GatewayConfig): Gateway {
       const output = action === 'restore'
         ? record.session.restore(payload.input)
         : record.session.redact(payload.input);
+      // A session past its placeholder limit refuses to redact more, so one
+      // client cannot grow the vault without bound. Restoring still works.
+      if (action !== 'restore' && record.session.size > config.sessions.maxEntries) {
+        throw new HttpError(
+          413,
+          'ERR_SESSION_FULL',
+          `session holds more than ${config.sessions.maxEntries} placeholders; start a new session`,
+        );
+      }
       sendJson(res, 200, { output, size: record.session.size });
       return;
     }
@@ -600,7 +631,7 @@ export function createGateway(config: GatewayConfig): Gateway {
         // `json` restores per SSE event and per streamed field, escaping for
         // the field's own JSON (tool arguments) as well as for the frame.
         const restorer = route.response.streamEscape === 'json'
-          ? sseRestorer(vault, { jsonOutput: asksForJson(raw, contentType) })
+          ? sseRestorer(vault, { jsonOutput: asksForJson(raw, contentType), maxEventChars: config.limits.maxResponseBytes })
           : streamRestorer(vault, route.response.streamEscape);
         const decoder = new TextDecoder();
         const reader = stream.getReader();
@@ -622,7 +653,7 @@ export function createGateway(config: GatewayConfig): Gateway {
         }
         res.end();
       } else if (vault) {
-        const text = await upstream.text();
+        const text = await readUpstream(stream, config.limits.maxResponseBytes);
         const restored = restoreBody(text, responseType, vault);
         const chunk = Buffer.from(restored, 'utf8');
         metrics.bytesOut += chunk.length;

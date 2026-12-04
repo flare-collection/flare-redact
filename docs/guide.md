@@ -197,16 +197,15 @@ and no dependencies of any kind.
 | **Python** | `pip install flare-redact` | [`sdk/python`](../sdk/python) |
 | **Rust** | `cargo add flare-redact` | [`sdk/rust`](../sdk/rust) |
 
-The Python and Rust engines are published to PyPI and crates.io starting with the
-first release after 1.9.1. Until it lands, or to pin a tag, install them from
-this repository:
+The Python and Rust engines are on PyPI and crates.io. To run a commit that is
+not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.13.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.14.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.13.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.14.0" }
 ```
 
 ```python
@@ -492,7 +491,14 @@ the model sees  →  Email the invoice to [FR_EMAIL_7f2a…], card [FR_CREDIT_CA
 your app gets   →  Sent to alice@corp.com. Card 4242 4242 4242 4242 wasn't stored.
 ```
 
-`wrapAnthropic` does the same for `messages.create`, including the system prompt.
+The same wrapper covers the Responses API: `openai.responses.create` has its
+`input` and `instructions` redacted and its reply restored, including the
+streamed `response.output_text.delta` and `response.function_call_arguments.delta`
+events. On both APIs the `user` id and the `metadata` are redacted too, since
+they often hold an email or a customer id.
+
+`wrapAnthropic` does the same for `messages.create`, including the system prompt
+and `metadata.user_id`.
 Both wrappers redact complete message structures, including tool-call arguments.
 Streaming text, OpenAI tool arguments, and Anthropic partial JSON are restored
 even when a placeholder is split across chunks. Inside tool arguments, partial
@@ -1041,8 +1047,11 @@ logging.getLogger().addFilter(AuditFilter(Audit(preset="gdpr")))   # enforce=Tru
 
 ## Guard your logger in one line
 
-`wrapConsole` patches `console.*` so every argument is redacted on the way out,
-and hands you a function to undo it.
+`wrapConsole` patches every `console` method that prints data (`log`, `info`,
+`warn`, `error`, `debug`, `trace`, `dir`, `dirxml`, `table`, `assert`, `group`,
+`groupCollapsed` and `timeLog`) so every argument is redacted on the way out, and
+hands you a function to undo it. Timer and counter labels (`time`, `count`) are
+left as they are, since they name the timer.
 
 ```js
 import { wrapConsole } from 'flare-redact';
@@ -1407,7 +1416,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.13.1
+    rev: v1.14.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1472,7 +1481,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.13.1 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.14.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1726,8 +1735,8 @@ secretProbability(value, context?): number      // learned secret-vs-look-alike 
 extractFeatures(value, context?): number[]      // the raw feature vector
 
 // from 'flare-redact/llm'
-wrapOpenAI(client, opts?)                       // scrub prompts, restore replies (+streaming)
-wrapAnthropic(client, opts?)                    // same for messages.create + system
+wrapOpenAI(client, opts?)                       // scrub prompts, restore replies (+streaming); chat + responses
+wrapAnthropic(client, opts?)                    // same for messages.create + system + metadata
 redactPrompt(text, opts?): { text, vault }
 
 // from 'flare-redact/ai-sdk'

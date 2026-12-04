@@ -43,3 +43,35 @@ export function printfStrings(args: unknown[]): unknown[] {
   }
   return out;
 }
+
+/**
+ * Every console method that prints the data it is given. `time`, `timeEnd`,
+ * `count` and `countReset` print only a label, which names a timer or a
+ * counter: rewriting it would break the timer it names, so it is left alone.
+ */
+export const CONSOLE_METHODS = [
+  'log', 'info', 'warn', 'error', 'debug', 'trace',
+  'dir', 'dirxml', 'table', 'assert', 'group', 'groupCollapsed', 'timeLog',
+] as const;
+
+export type ConsoleMethod = (typeof CONSOLE_METHODS)[number];
+
+/**
+ * The arguments `method` prints, passed through `fn`, and the rest as they are:
+ * the condition of `assert`, the label of `timeLog`, the options of `dir` and
+ * the column list of `table`.
+ */
+export function printedArgs(method: ConsoleMethod, args: unknown[], fn: (arg: unknown) => unknown): unknown[] {
+  if (!args.length) return args;
+  switch (method) {
+    case 'assert':
+      return [args[0], ...printfStrings(args.slice(1)).map(fn)];
+    case 'timeLog':
+      return [args[0], ...args.slice(1).map(fn)];
+    case 'dir':
+    case 'table':
+      return [fn(args[0]), ...args.slice(1)];
+    default:
+      return printfStrings(args).map(fn);
+  }
+}

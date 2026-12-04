@@ -5,9 +5,19 @@
  */
 import { SENSITIVE_KEY_DETECTOR, SENSITIVE_PATH_DETECTOR } from './detectors.js';
 import { createVault } from './vault.js';
-import { bytesText, errorChain, mapGraph, numberText, PathHit, type SensitiveRule } from './graph.js';
+import {
+  bytesText,
+  errorChain,
+  isAtomicObject,
+  mapGraph,
+  numberText,
+  ownDataProperties,
+  PathHit,
+  slotView,
+  type SensitiveRule,
+} from './graph.js';
 import { applyPaths, compilePaths, REMOVE, type CompiledPath } from './paths.js';
-import { printfStrings } from './printf.js';
+import { CONSOLE_METHODS, printedArgs, type ConsoleMethod } from './printf.js';
 import {
   resolveDetectors,
   keyMatcher,
@@ -61,11 +71,19 @@ function withPaths(input: unknown, policy: PreparedPolicy): unknown {
   });
 }
 
-/** For scans: wrap each matched value so the walk reports it as one finding. */
+/**
+ * For scans: wrap each matched value so the walk reports it as one finding. A
+ * string the allowlist keeps is one redact() leaves as it is, unscanned, so the
+ * scan drops it too instead of reporting it.
+ */
 function markPaths(input: unknown, policy: PreparedPolicy): unknown {
-  const { paths } = policy;
+  const { paths, allow } = policy;
   if (!paths) return input;
-  return applyPaths(input, paths, (value) => (value === undefined || value === null ? value : new PathHit(value)));
+  return applyPaths(input, paths, (value) => {
+    if (value === undefined || value === null) return value;
+    if (typeof value === 'string' && allow(value)) return undefined;
+    return new PathHit(value);
+  });
 }
 
 function pathFinding(path: string, value: unknown, includeValues: boolean | undefined): Finding {
@@ -108,99 +126,39 @@ async function resolvedSemanticOptions(text: string, opts: RedactOptions): Promi
   return { ...opts, semanticProvider: { detect: () => findings } };
 }
 
-/** Async counterpart for local ML/NER providers whose `detect()` returns a Promise. */
+/**
+ * Async counterpart for local ML/NER providers whose `detect()` returns a
+ * Promise. It walks the graph with the same walker as redact(): once to collect
+ * the strings the detectors will read, then, with each string's provider
+ * findings in hand, once more to build the copy. So it keeps every type redact()
+ * keeps; a Promise, WeakMap or WeakSet is passed through, never awaited or copied.
+ */
 async function redactAsyncPrepared<T>(input: T, policy: PreparedPolicy): Promise<T> {
   const { opts, dets, allow, replace } = policy;
   const rule = sensitiveRule(policy);
-  const seen = new WeakMap<object, unknown>();
-  const seenHot = new WeakMap<object, unknown>();
+  const prepared = withPaths(input, policy);
 
-  const cold = async (text: string): Promise<string> =>
-    redactString(text, dets, allow, replace, await resolvedSemanticOptions(text, opts));
-  const text = (value: string, hot: boolean): Promise<string> | string =>
-    hot ? (rule.replace(value) ?? cold(value)) : cold(value);
+  // Under a sensitive key a string is replaced whole unless the allowlist keeps
+  // it; only the kept ones reach the detectors, so only those are collected.
+  const texts = new Set<string>();
+  const collect: SensitiveRule = { matches: rule.matches, replace: (text) => (allow(text) ? undefined : text) };
+  mapGraph(prepared, (text) => {
+    texts.add(text);
+    return text;
+  }, collect);
 
-  const walk = async (value: unknown, hot = false): Promise<unknown> => {
-    if (typeof value === 'string') return text(value, hot);
-    if (hot && (typeof value === 'number' || typeof value === 'bigint')) {
-      return rule.replace(numberText(value)) ?? value;
-    }
-    if (!value || typeof value !== 'object') return value;
-    if (value instanceof PathHit) return value.value;
-    const cache = hot ? seenHot : seen;
-    const cached = cache.get(value);
-    if (cached !== undefined) return cached;
-
-    if (hot && (value instanceof ArrayBuffer || ArrayBuffer.isView(value))) {
-      const out = rule.replace(bytesText(value)) ?? value;
-      cache.set(value, out);
-      return out;
-    }
-
-    if (value instanceof Error) {
-      const out = Object.create(Object.getPrototypeOf(value)) as Error;
-      cache.set(value, out);
-      Object.defineProperties(out, {
-        name: { value: value.name, writable: true, configurable: true },
-        message: { value: await text(value.message, hot), writable: true, configurable: true },
-        ...(typeof value.stack === 'string'
-          ? { stack: { value: await text(value.stack, hot), writable: true, configurable: true } }
-          : {}),
-      });
-      for (const key of Reflect.ownKeys(value)) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (!descriptor?.enumerable || !('value' in descriptor)) continue;
-        const sensitive = hot || (typeof key === 'string' && rule.matches(key));
-        Object.defineProperty(out, key, { ...descriptor, value: await walk(descriptor.value, sensitive) });
-      }
-      for (const [key, descriptor] of errorChain(value)) {
-        Object.defineProperty(out, key, { ...descriptor, value: await walk(descriptor.value, hot) });
-      }
-      return out;
-    }
-
-    if (value instanceof URL || value instanceof URLSearchParams) {
-      const masked = await text(value.toString(), hot);
-      const out = hot ? masked : value instanceof URL ? new URL(masked) : new URLSearchParams(masked);
-      cache.set(value, out);
-      return out;
-    }
-
-    if (value instanceof Map) {
-      const out = new Map<unknown, unknown>();
-      cache.set(value, out);
-      for (const [key, entry] of value) {
-        const sensitive = hot || (typeof key === 'string' && rule.matches(key));
-        out.set(await walk(key), await walk(entry, sensitive));
-      }
-      return out;
-    }
-    if (value instanceof Set) {
-      const out = new Set<unknown>();
-      cache.set(value, out);
-      for (const entry of value) out.add(await walk(entry, hot));
-      return out;
-    }
-    if (value instanceof Date || value instanceof RegExp || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-      return value;
-    }
-
-    const out: Record<PropertyKey, unknown> | unknown[] = Array.isArray(value)
-      ? new Array(value.length)
-      : Object.create(Object.getPrototypeOf(value)) as Record<PropertyKey, unknown>;
-    cache.set(value, out);
-    for (const key of Reflect.ownKeys(value)) {
-      if (Array.isArray(value) && key === 'length') continue;
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor?.enumerable || !('value' in descriptor)) continue;
-      const isIndex = Array.isArray(value) && typeof key === 'string' && /^(?:0|[1-9][0-9]*)$/.test(key);
-      const sensitive = hot || (!isIndex && typeof key === 'string' && rule.matches(key));
-      Object.defineProperty(out, key, { ...descriptor, value: await walk(descriptor.value, sensitive) });
-    }
-    return out;
-  };
-
-  return walk(withPaths(input, policy)) as Promise<T>;
+  const redacted = new Map<string, string>();
+  for (const text of texts) {
+    redacted.set(text, redactString(text, dets, allow, replace, await resolvedSemanticOptions(text, opts)));
+  }
+  // A getter that returns a new string on its second read is redacted without
+  // the provider rather than left as it is.
+  const offline: RedactOptions = { ...opts, semanticProvider: undefined };
+  return mapGraph(
+    prepared,
+    (text) => redacted.get(text) ?? redactString(text, dets, allow, replace, offline),
+    rule,
+  ) as T;
 }
 
 /** Async counterpart for local ML/NER providers whose `detect()` returns a Promise. */
@@ -262,7 +220,12 @@ function sensitiveFindings(
       visit(v.toString(), at);
       return;
     }
-    if (v instanceof Date || v instanceof RegExp) return;
+    if (isAtomicObject(v)) return;
+    const view = slotView(v);
+    if (view) {
+      visit(view, at);
+      return;
+    }
     if (v instanceof Error) {
       visit(v.message, `${at}.message`);
       for (const [name, descriptor] of errorChain(v)) visit(descriptor.value, `${at}.${name}`);
@@ -285,9 +248,7 @@ function sensitiveFindings(
       v.forEach((entry, i) => visit(entry, `${at}[${i}]`));
       return;
     }
-    for (const k of Reflect.ownKeys(v)) {
-      const descriptor = Object.getOwnPropertyDescriptor(v, k);
-      if (!descriptor?.enumerable || !('value' in descriptor)) continue;
+    for (const [k, descriptor] of ownDataProperties(v)) {
       visit(descriptor.value, `${at}.${typeof k === 'symbol' ? `[${String(k)}]` : k}`);
     }
   };
@@ -354,7 +315,10 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
         for (const entry of value) walk(entry, `${path}[${index++}]`);
         return;
       }
-      if (value instanceof Date || value instanceof RegExp || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      if (isAtomicObject(value)) return;
+      const view = slotView(value);
+      if (view) {
+        walk(view, path);
         return;
       }
     }
@@ -364,9 +328,7 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
         else walk(v, `${path}[${i}]`);
       });
     } else if (value && typeof value === 'object') {
-      for (const key of Reflect.ownKeys(value)) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (!descriptor?.enumerable || !('value' in descriptor)) continue;
+      for (const [key, descriptor] of ownDataProperties(value)) {
         const v = descriptor.value as unknown;
         const name = typeof key === 'symbol' ? `[${String(key)}]` : key;
         const child = path ? `${path}.${name}` : name;
@@ -455,7 +417,10 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
         for (const entry of value) await walk(entry, `${path}[${index++}]`);
         return;
       }
-      if (value instanceof Date || value instanceof RegExp || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      if (isAtomicObject(value)) return;
+      const view = slotView(value);
+      if (view) {
+        await walk(view, path);
         return;
       }
     }
@@ -466,9 +431,7 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
         else await walk(v, `${path}[${i}]`);
       }
     } else if (value && typeof value === 'object') {
-      for (const key of Reflect.ownKeys(value)) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (!descriptor?.enumerable || !('value' in descriptor)) continue;
+      for (const [key, descriptor] of ownDataProperties(value)) {
         const v = descriptor.value as unknown;
         const name = typeof key === 'symbol' ? `[${String(key)}]` : key;
         const child = path ? `${path}.${name}` : name;
@@ -545,17 +508,23 @@ export const createRedactor = compilePolicy;
 /** Alias for {@link createRedactor}, read as "define the masking policy once". */
 export const definePolicy = compilePolicy;
 
-type ConsoleMethod = 'log' | 'info' | 'warn' | 'error' | 'debug';
 type LogFn = (...args: unknown[]) => void;
 
+/**
+ * Redact every console method that prints data: log, info, warn, error, debug,
+ * trace, dir, dirxml, table, assert, group, groupCollapsed and timeLog. Returns
+ * a function that puts the original methods back.
+ */
 export function wrapConsole(opts: RedactOptions = {}, target: Console = console): () => void {
-  const sink = target as unknown as Record<ConsoleMethod, LogFn>;
-  const methods: ConsoleMethod[] = ['log', 'info', 'warn', 'error', 'debug'];
+  const sink = target as unknown as Partial<Record<ConsoleMethod, LogFn>>;
+  const policy = preparePolicy(opts);
   const original = new Map<ConsoleMethod, LogFn>();
-  for (const name of methods) {
-    const fn = sink[name].bind(target) as LogFn;
-    original.set(name, fn);
-    sink[name] = (...args: unknown[]) => fn(...printfStrings(args).map((a) => redact(a, opts)));
+  for (const name of CONSOLE_METHODS) {
+    const method = sink[name];
+    if (typeof method !== 'function') continue;
+    const fn = method.bind(target) as LogFn;
+    original.set(name, method);
+    sink[name] = (...args: unknown[]) => fn(...printedArgs(name, args, (a) => redactPrepared(a, policy)));
   }
   return () => {
     for (const [name, fn] of original) sink[name] = fn;

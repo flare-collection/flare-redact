@@ -2,7 +2,7 @@
   "$schema": "./detectors.schema.json",
   "spec": "FRS-1",
   "id": "flare-redact/core",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "title": "flare-redact core detector pack",
   "description": "The portable profile of the flare-redact detector set. Every pattern is written in the FRS-1 regular-expression subset so the JavaScript, Python, Go, Rust, Java and .NET engines compile it to the same automaton and produce byte-identical output. See spec/SPEC.md.",
   "license": "MIT",
@@ -196,7 +196,7 @@
       "id": "openai_key",
       "label": "OpenAI API key",
       "why": "Bills against your account and reaches your models and data.",
-      "pattern": "sk-(?:proj-)?[A-Za-z0-9_-]{20,64}",
+      "pattern": "sk-(?:proj-)?[A-Za-z0-9_-]{20,256}",
       "boundary": {
         "before": "word",
         "after": "word_dash"
@@ -359,14 +359,37 @@
       "confidence": 0.92
     },
     {
+      "id": "cookie_header",
+      "label": "Cookie header",
+      "why": "A Cookie or Set-Cookie value carries the session id, which signs the holder straight in.",
+      "pattern": "(?:set-)?cookie[\"']?[ \\t]*:[ \\t]*(?:\"[^\"\\r\\n]*=[^\"\\r\\n]*\"|'[^'\\r\\n]*=[^'\\r\\n]*'|[^\\r\\n\"']*=[^\\r\\n\"']*)",
+      "flags": "i",
+      "boundary": {
+        "before": "word"
+      },
+      "prefilter": [
+        "cookie"
+      ],
+      "mask": {
+        "type": "replace",
+        "pattern": "((?:set-)?cookie[\"']?[ \\t]*:[ \\t]*[\"']?){{ANY}}*?([\"']?)",
+        "replacement": "$1***$2",
+        "flags": "i"
+      },
+      "default": true,
+      "risk": "critical",
+      "priority": 1000000000,
+      "confidence": 0.95
+    },
+    {
       "id": "generic_assignment",
       "label": "Assigned secret",
       "why": "A value assigned to a sensitive-looking field name (password=…, 密码: …) in any language.",
-      "pattern": "(?:zugangsschlüssel|client_secret|секретныйключ|parola_chiave|mot_de_passe|chavesecreta|gizlianahtar|parolachiave|private_key|credentials|credenziale|access_key|access-key|secret_key|privatekey|credential|auth_token|passphrase|contraseña|contrasena|credencial|كلمةالمرور|motdepasse|clésecrète|schluessel|wachtwoord|kata_sandi|accesskey|motdepass|geheimnis|schlüssel|katasandi|password|كلمةالسر|passwort|kennwort|کلمهعبور|mat_khau|รหัสผ่าน|api_key|api-key|पासवर्ड|secreto|segredo|anahtar|segreto|رمزعبور|گذرواژه|محرمانه|таємний|sleutel|matkhau|rahasia|ความลับ|κωδικός|μυστικό|passwd|secret|apikey|пароль|секрет|geheim|parola|chiave|poufne|κλειδί|parolă|token|गुप्त|कुंजी|clave|مفتاح|senha|chave|токен|パスワード|şifre|sifre|gizli|hasło|haslo|tajne|klucz|bimat|sandi|kunci|סיסמה|şifrə|parol|məxfi|cheie|टोकन|clef|ключ|トークン|暗証番号|비밀번호|کلید|khoa|מפתח|açar|pwd|رمز|سري|clé|合言葉|비밀키|סוד|密码|密碼|秘密|令牌|密钥|私钥|口令|سر|암호|비밀|토큰)[\"' \\t\\n\\x0B\\f\\r]*[:=][ \\t\\n\\x0B\\f\\r]*[\"']?([^ \\t\\n\\x0B\\f\\r\"',;]{4,})[\"']?",
+      "pattern": "(?:κωδικός[ \\t]+πρόσβασης|zugangsschlüssel|clave[ \\t]+de[ \\t]+acceso|chave[ \\t]+de[ \\t]+acesso|erişim[ \\t]+anahtarı|geheime[ \\t]+sleutel|секретный[ \\t]+ключ|chiave[ \\t]+segreta|μυστικό[ \\t]+κλειδί|client_secret|clave[ \\t]+secreta|chave[ \\t]+secreta|секретныйключ|gizli[ \\t]+anahtar|parola_chiave|parola[ \\t]+chiave|kunci[ \\t]+rahasia|cheie[ \\t]+secretă|mot_de_passe|mot[ \\t]+de[ \\t]+passe|chavesecreta|chave[ \\t]+de[ \\t]+api|ключ[ \\t]+доступа|gizlianahtar|api[ \\t]+anahtarı|parolachiave|таємний[ \\t]+ключ|ключ[ \\t]+доступу|private_key|credentials|private[ \\t]+key|كلمة[ \\t]+المرور|clé[ \\t]+secrète|credenziale|klucz[ \\t]+tajny|tajny[ \\t]+klucz|khóa[ \\t]+bí[ \\t]+mật|access_key|access-key|secret_key|privatekey|credential|auth_token|passphrase|access[ \\t]+key|secret[ \\t]+key|session_id|session-id|jsessionid|contraseña|contrasena|credencial|كلمةالمرور|رمز[ \\t]+المرور|motdepasse|clésecrète|schluessel|chiave[ \\t]+api|کلید[ \\t]+خصوصی|wachtwoord|kata_sandi|kata[ \\t]+sandi|κλειδί[ \\t]+api|gizli[ \\t]+açar|accesskey|sessionid|phpsessid|clave[ \\t]+api|كلمة[ \\t]+السر|كلمة[ \\t]+مرور|motdepass|chave[ \\t]+api|geheimnis|schlüssel|کلمه[ \\t]+عبور|کلید[ \\t]+مخفی|klucz[ \\t]+api|katasandi|kunci[ \\t]+api|מפתח[ \\t]+סודי|api[ \\t]+açarı|cheie[ \\t]+api|cheia[ \\t]+api|password|كلمةالسر|ключ[ \\t]+api|passwort|kennwort|کلمهعبور|رمز[ \\t]+عبور|mat_khau|mật[ \\t]+khẩu|mat[ \\t]+khau|mật_khẩu|khóa[ \\t]+api|รหัสผ่าน|מפתח[ \\t]+api|api_key|api-key|api[ \\t]+key|पासवर्ड|secreto|clé[ \\t]+api|segredo|anahtar|segreto|رمزعبور|گذرواژه|محرمانه|таємний|sleutel|matkhau|rahasia|ความลับ|κωδικός|μυστικό|passwd|secret|apikey|пароль|секрет|geheim|parola|chiave|poufne|bí[ \\t]+mật|κλειδί|parolă|token|गुप्त|कुंजी|clave|مفتاح|senha|chave|токен|パスワード|비밀[ \\t]+번호|api[ \\t]+키|şifre|sifre|gizli|hasło|haslo|tajne|klucz|bimat|sandi|kunci|סיסמה|סיסמא|şifrə|parol|məxfi|cheie|टोकन|clef|ключ|トークン|暗証番号|비밀번호|비밀[ \\t]+키|کلید|khoa|מפתח|açar|pwd|رمز|سري|clé|合言葉|비밀키|סוד|密码|密碼|秘密|令牌|密钥|私钥|口令|سر|암호|비밀|토큰)[\"' \\t\\n\\x0B\\f\\r]*[:=][ \\t\\n\\x0B\\f\\r]*(?:\"(?:[^\"\\\\\\r\\n]|\\\\[^\\r\\n]){4,}\"|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n]){4,}'|[\"']?[^ \\t\\n\\x0B\\f\\r\"',;]{4,}[\"']?)",
       "flags": "i",
       "mask": {
         "type": "replace",
-        "pattern": "({{ANY}}*?[:=][ \\t\\n\\x0B\\f\\r]*[\"']?)[^ \\t\\n\\x0B\\f\\r\"',;]{4,}([\"']?)",
+        "pattern": "({{ANY}}*?[:=][ \\t\\n\\x0B\\f\\r]*[\"']?){{ANY}}{4,}?([\"']?)",
         "replacement": "$1***$2"
       },
       "default": true,

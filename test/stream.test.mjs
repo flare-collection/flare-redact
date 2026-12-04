@@ -42,3 +42,28 @@ test('redactStream fails closed when an unterminated key arrives without a newli
   const out = await run(['prefix -----BEGIN PRIVATE KEY-----secret material']);
   assert.equal(out, 'prefix [REDACTED PRIVATE KEY]');
 });
+
+test('redactStream keeps a multibyte character split across chunks', async () => {
+  const bytes = Buffer.from('şifrə: hunter2go ü 密码\n', 'utf8');
+  // Cut through the middle of every multibyte character in turn.
+  for (let cut = 1; cut < bytes.length; cut++) {
+    const out = await run([bytes.subarray(0, cut), bytes.subarray(cut)]);
+    assert.equal(out, 'şifrə: *** ü 密码\n', `cut at byte ${cut}`);
+  }
+});
+
+test('redactStream keeps a multibyte character cut at the very end', async () => {
+  const bytes = Buffer.from('a ü', 'utf8');
+  const out = await run([bytes.subarray(0, bytes.length - 1), bytes.subarray(bytes.length - 1)]);
+  assert.equal(out, 'a ü');
+});
+
+test('redactStream fails closed when a line grows past the limit', async () => {
+  const s = redactStream({ maxRecordLength: 16 });
+  const failed = new Promise((resolve) => s.on('error', resolve));
+  s.resume();
+  s.write('x'.repeat(10));
+  s.write('y'.repeat(10));
+  const error = await failed;
+  assert.match(String(error.message), /exceeds the configured limit of 16/);
+});

@@ -274,6 +274,45 @@ test('wrapConsole redacts every argument then restores', () => {
   assert.deepEqual(seen[1], ['again', gh]);
 });
 
+test('wrapConsole covers every console method that prints data', () => {
+  const seen = {};
+  const record = (name) => (...a) => { seen[name] = a; };
+  const names = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir', 'dirxml', 'table', 'assert', 'group', 'groupCollapsed', 'timeLog', 'time', 'count'];
+  const fake = Object.fromEntries(names.map((name) => [name, record(name)]));
+  const originals = { ...fake };
+  const restore = wrapConsole({}, fake);
+  assert.notEqual(fake.table, originals.table);
+  assert.equal(fake.time, originals.time, 'time only prints a label');
+  for (const name of ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dirxml', 'group', 'groupCollapsed']) {
+    fake[name]('token %s', gh);
+    assert.deepEqual(seen[name], ['token %s', 'ghp_***'], name);
+  }
+  fake.dir({ password: 'hunter2' }, { depth: 0 });
+  assert.deepEqual(seen.dir, [{ password: '***' }, { depth: 0 }]);
+  fake.table([{ user: 'bob', token: gh }], ['user']);
+  assert.deepEqual(seen.table, [[{ user: 'bob', token: '***' }], ['user']]);
+  fake.assert(false, 'leaked %s', gh);
+  assert.deepEqual(seen.assert, [false, 'leaked %s', 'ghp_***']);
+  fake.timeLog('step', gh);
+  assert.deepEqual(seen.timeLog, ['step', 'ghp_***']);
+  fake.time('label');
+  assert.deepEqual(seen.time, ['label'], 'a timer label is left as it is');
+  restore();
+  for (const name of names) assert.equal(fake[name], originals[name], `${name} is the original again`);
+  fake.trace(gh);
+  assert.deepEqual(seen.trace, [gh]);
+});
+
+test('wrapConsole skips methods a console does not have', () => {
+  const seen = [];
+  const fake = { log: (...a) => seen.push(a) };
+  const restore = wrapConsole({}, fake);
+  fake.log(gh);
+  restore();
+  assert.deepEqual(seen, [['ghp_***']]);
+  assert.deepEqual(Object.keys(fake), ['log']);
+});
+
 test('wrapConsole calls a user toString that %s would call after redaction', () => {
   const seen = [];
   const fake = { log: (...a) => seen.push(a), info() {}, warn() {}, error() {}, debug() {} };

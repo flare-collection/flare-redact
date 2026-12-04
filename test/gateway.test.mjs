@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 
-import { createGateway, resolveConfig, GatewayConfigError, parsePath, transformAtPaths } from '../dist/gateway/index.js';
+import { createGateway, resolveConfig, configFromEnv, GatewayConfigError, parsePath, transformAtPaths, sseRestorer } from '../dist/gateway/index.js';
+import { createVault } from '../dist/index.js';
 
 /** An upstream that reflects what it received, so a test can assert on it. */
 async function startUpstream(handler) {
@@ -430,6 +431,86 @@ test('an oversized body is refused rather than truncated', async () => {
   } finally {
     await upstream.close();
   }
+});
+
+test('an oversized upstream response is refused rather than held whole', async () => {
+  const upstream = await startUpstream(async (req, res) => {
+    for await (const _ of req);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ text: 'y'.repeat(4096) }));
+  });
+  try {
+    await withGateway(
+      { listen: { port: 0 }, upstream: upstream.origin, limits: { maxResponseBytes: 1024 } },
+      async (base) => {
+        const response = await fetch(`${base}/chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ prompt: 'mail ada@example.com' }),
+        });
+        assert.equal(response.status, 502);
+        assert.equal((await response.json()).code, 'ERR_RESPONSE_TOO_LARGE');
+      },
+    );
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('a streamed event that never ends is refused past the limit', () => {
+  const restorer = sseRestorer(createVault(), { maxEventChars: 64 });
+  assert.equal(restorer.push('data: {"a":1}\n\n'), 'data: {"a":1}\n\n');
+  assert.throws(() => restorer.push('data: ' + 'x'.repeat(100)), /longer than 64 characters/);
+});
+
+test('a session refuses to redact past its placeholder limit, and still restores', async () => {
+  await withGateway(
+    { listen: { port: 0 }, upstream: 'http://127.0.0.1:1', sessions: { maxEntries: 2 } },
+    async (base) => {
+      const post = (path, body) => fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const { id } = await (await post('/v1/sessions', { options: {} })).json();
+      const first = await post(`/v1/sessions/${id}/redact`, { input: 'a@example.com b@example.com' });
+      assert.equal(first.status, 200);
+      const { output } = await first.json();
+      const full = await post(`/v1/sessions/${id}/redact`, { input: 'c@example.com' });
+      assert.equal(full.status, 413);
+      assert.equal((await full.json()).code, 'ERR_SESSION_FULL');
+      const restored = await (await post(`/v1/sessions/${id}/restore`, { input: output })).json();
+      assert.equal(restored.output, 'a@example.com b@example.com');
+    },
+  );
+});
+
+test('sessions and limits must be whole positive numbers', () => {
+  for (const bad of ['30000', -1, 0, 0.5, Number.NaN, true, 1e400]) {
+    assert.throws(() => resolveConfig({ sessions: { ttlMs: bad } }), GatewayConfigError, `ttlMs ${bad}`);
+    assert.throws(() => resolveConfig({ sessions: { max: bad } }), GatewayConfigError, `max ${bad}`);
+    assert.throws(() => resolveConfig({ sessions: { maxEntries: bad } }), GatewayConfigError, `maxEntries ${bad}`);
+    assert.throws(() => resolveConfig({ limits: { maxBodyBytes: bad } }), GatewayConfigError, `maxBodyBytes ${bad}`);
+    assert.throws(() => resolveConfig({ limits: { maxResponseBytes: bad } }), GatewayConfigError, `maxResponseBytes ${bad}`);
+    assert.throws(() => resolveConfig({ limits: { requestTimeoutMs: bad } }), GatewayConfigError, `requestTimeoutMs ${bad}`);
+  }
+  assert.throws(() => resolveConfig({ limits: { requestTimeoutMs: 2 ** 31 } }), /limits\.requestTimeoutMs/);
+  assert.throws(() => resolveConfig({ sessions: { max: 2_000_000 } }), /sessions\.max/);
+  const config = resolveConfig({});
+  assert.deepEqual(config.sessions, { ttlMs: 1_800_000, max: 10_000, maxEntries: 10_000 });
+  assert.deepEqual(config.limits, { maxBodyBytes: 8_388_608, maxResponseBytes: 33_554_432, requestTimeoutMs: 120_000 });
+});
+
+test('the environment can set every session and size limit', () => {
+  const raw = configFromEnv({
+    FLARE_GATEWAY_MAX_RESPONSE_BYTES: '2048',
+    FLARE_GATEWAY_SESSION_MAX: '5',
+    FLARE_GATEWAY_SESSION_MAX_ENTRIES: '7',
+    FLARE_GATEWAY_SESSION_TTL_MS: '1000',
+  });
+  assert.deepEqual(raw.limits, { maxResponseBytes: 2048 });
+  assert.deepEqual(raw.sessions, { ttlMs: 1000, max: 5, maxEntries: 7 });
+  assert.throws(() => configFromEnv({ FLARE_GATEWAY_SESSION_MAX_ENTRIES: 'lots' }), GatewayConfigError);
 });
 
 test('health and metrics are available without a token', async () => {

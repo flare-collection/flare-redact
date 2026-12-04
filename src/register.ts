@@ -1,7 +1,8 @@
 /**
  * Redaction without touching the code: load this module before the
- * application starts and every console.log, info, warn, error and debug call
- * is redacted.
+ * application starts and every console call that prints data is redacted:
+ * log, info, warn, error, debug, trace, dir, dirxml, table, assert, group,
+ * groupCollapsed and timeLog.
  *
  *   node --import flare-redact/register app.js
  *   NODE_OPTIONS="--import flare-redact/register" npm start
