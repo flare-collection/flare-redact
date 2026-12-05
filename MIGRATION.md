@@ -3,11 +3,12 @@
 ## Upgrade
 
 ```bash
-npm install flare-redact@^1.4.0
+npm install flare-redact@^1.14.0
 ```
 
-Version 1.4 is backward compatible with the `1.x` line. Projects pinned to an
-older exact version or lockfile stay there until explicitly upgraded.
+Every `1.x` release is backward compatible with the `1.x` line, and the latest
+one carries every security fix. Projects pinned to an older exact version or
+lockfile stay there until explicitly upgraded.
 
 ## 1.4 agent-boundary security upgrade
 

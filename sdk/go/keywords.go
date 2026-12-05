@@ -18,52 +18,71 @@ var secretKeywords = dedupeLower([]string{
 	"password", "passwd", "pwd", "secret", "token", "apikey", "api_key", "api-key",
 	"access_key", "access-key", "accesskey", "secret_key", "client_secret",
 	"private_key", "privatekey", "credential", "credentials", "auth_token", "passphrase",
+	"api key", "access key", "secret key", "private key", "session_id", "sessionid", "session-id", "jsessionid", "phpsessid",
 	// 2. Chinese
 	"密码", "密碼", "秘密", "令牌", "密钥", "私钥", "口令",
 	// 3. Hindi
 	"पासवर्ड", "गुप्त", "कुंजी", "टोकन",
 	// 4. Spanish
 	"contraseña", "contrasena", "clave", "secreto", "credencial",
+	"clave secreta", "clave de acceso", "clave api",
 	// 5. Arabic
 	"كلمةالمرور", "كلمةالسر", "سر", "رمز", "مفتاح", "سري",
+	"كلمة المرور", "كلمة السر", "كلمة مرور", "رمز المرور",
 	// 6. French
 	"motdepasse", "mot_de_passe", "motdepass", "clé", "clef", "clésecrète",
+	"mot de passe", "clé secrète", "clé api",
 	// 7. Portuguese
 	"senha", "segredo", "chavesecreta", "chave",
+	"chave secreta", "chave de acesso", "chave de api", "chave api",
 	// 8. Russian
 	"пароль", "секрет", "токен", "ключ", "секретныйключ",
+	"секретный ключ", "ключ доступа", "ключ api",
 	// 9. Japanese
 	"パスワード", "トークン", "暗証番号", "合言葉",
 	// 10. German
 	"passwort", "kennwort", "geheimnis", "geheim", "schlüssel", "schluessel", "zugangsschlüssel",
 	// 11. Korean
 	"비밀번호", "암호", "비밀", "토큰", "비밀키",
+	"비밀 번호", "비밀 키", "api 키",
 	// 12. Turkish
 	"şifre", "sifre", "parola", "gizli", "anahtar", "gizlianahtar",
+	"gizli anahtar", "api anahtarı", "erişim anahtarı",
 	// 13. Italian
 	"segreto", "chiave", "parolachiave", "parola_chiave", "credenziale",
+	"parola chiave", "chiave segreta", "chiave api",
 	// 14. Persian
 	"رمزعبور", "گذرواژه", "کلمهعبور", "کلید", "محرمانه",
+	"رمز عبور", "کلمه عبور", "کلید مخفی", "کلید خصوصی",
 	// 15. Polish
 	"hasło", "haslo", "tajne", "klucz", "poufne",
+	"klucz api", "klucz tajny", "tajny klucz",
 	// 16. Ukrainian
 	"таємний",
+	"таємний ключ", "ключ доступу",
 	// 17. Dutch
 	"wachtwoord", "sleutel",
+	"geheime sleutel",
 	// 18. Vietnamese
 	"matkhau", "mat_khau", "bimat", "khoa",
+	"mật khẩu", "mat khau", "mật_khẩu", "bí mật", "khóa bí mật", "khóa api",
 	// 19. Indonesian
 	"katasandi", "kata_sandi", "sandi", "rahasia", "kunci",
+	"kata sandi", "kunci api", "kunci rahasia",
 	// 20. Thai
 	"รหัสผ่าน", "ความลับ",
 	// 21. Greek
 	"κωδικός", "μυστικό", "κλειδί",
+	"κωδικός πρόσβασης", "μυστικό κλειδί", "κλειδί api",
 	// 22. Hebrew
 	"סיסמה", "סוד", "מפתח",
+	"סיסמא", "מפתח סודי", "מפתח api",
 	// 23. Azerbaijani
 	"şifrə", "parol", "açar", "məxfi",
+	"gizli açar", "api açarı",
 	// 24. Romanian
 	"parolă", "cheie",
+	"cheie secretă", "cheie api", "cheia api",
 })
 
 func dedupeLower(words []string) map[string]struct{} {

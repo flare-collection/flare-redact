@@ -84,3 +84,124 @@ test('wrapAnthropic redacts messages and system, restores content blocks', async
 test('wrapOpenAI throws on a client of the wrong shape', () => {
   assert.throws(() => wrapOpenAI({}), /chat\.completions\.create/);
 });
+
+const PH = /\[FR_EMAIL_[0-9a-f]{24}\]/;
+
+test('wrapOpenAI redacts user and metadata in chat completions', async () => {
+  let seen;
+  const client = { chat: { completions: { create: async (params) => { seen = params; return { choices: [] }; } } } };
+  wrapOpenAI(client);
+  await client.chat.completions.create({
+    messages: [{ role: 'user', content: 'hi' }],
+    user: EMAIL,
+    metadata: { customer: EMAIL, plan: 'pro' },
+  });
+  assert.match(seen.user, PH);
+  assert.match(seen.metadata.customer, PH);
+  assert.equal(seen.metadata.plan, 'pro');
+  assert.doesNotMatch(JSON.stringify(seen), /alice@corp\.com/);
+});
+
+test('wrapOpenAI covers the Responses API: input, instructions, user, metadata and the reply', async () => {
+  let seen;
+  const client = {
+    responses: {
+      create: async (params) => {
+        seen = params;
+        const ph = JSON.stringify(params.input).match(PH)[0];
+        return {
+          output: [
+            { type: 'message', content: [{ type: 'output_text', text: `I'll email ${ph}` }] },
+            { type: 'function_call', name: 'send', arguments: JSON.stringify({ to: ph }) },
+          ],
+          output_text: `I'll email ${ph}`,
+          metadata: params.metadata,
+        };
+      },
+    },
+  };
+  wrapOpenAI(client);
+  const res = await client.responses.create({
+    input: [{ role: 'user', content: [{ type: 'input_text', text: `write to ${EMAIL}` }] }],
+    instructions: `cc ${EMAIL}`,
+    user: EMAIL,
+    metadata: { customer: EMAIL },
+  });
+  assert.doesNotMatch(JSON.stringify(seen), /alice@corp\.com/);
+  assert.match(seen.instructions, PH);
+  assert.match(seen.user, PH);
+  assert.equal(res.output_text, `I'll email ${EMAIL}`);
+  assert.equal(res.output[0].content[0].text, `I'll email ${EMAIL}`);
+  assert.deepEqual(JSON.parse(res.output[1].arguments), { to: EMAIL });
+  assert.equal(res.metadata.customer, EMAIL);
+});
+
+test('wrapOpenAI accepts a plain string as Responses input', async () => {
+  let seen;
+  const client = { responses: { create: async (params) => { seen = params; return { output_text: 'ok' }; } } };
+  wrapOpenAI(client);
+  await client.responses.create({ input: `write to ${EMAIL}` });
+  assert.match(seen.input, PH);
+  assert.doesNotMatch(seen.input, /alice@corp\.com/);
+});
+
+test('wrapOpenAI restores Responses stream deltas split inside a placeholder', async () => {
+  const client = {
+    responses: {
+      create: async (params) => {
+        const ph = params.input.match(PH)[0];
+        const args = JSON.stringify({ to: ph });
+        return (async function* () {
+          // The reply ends in "[F", which could start a placeholder, so it is
+          // held back until the done event shows the text is complete.
+          for (const delta of ['mailing ', ph.slice(0, 5), ph.slice(5), ' [F']) {
+            yield { type: 'response.output_text.delta', item_id: 'm1', output_index: 0, content_index: 0, delta };
+          }
+          yield { type: 'response.output_text.done', item_id: 'm1', output_index: 0, content_index: 0, text: `mailing ${ph} [F` };
+          yield { type: 'response.function_call_arguments.delta', item_id: 'f1', output_index: 1, delta: args.slice(0, 12) };
+          yield { type: 'response.function_call_arguments.delta', item_id: 'f1', output_index: 1, delta: args.slice(12) };
+          yield { type: 'response.function_call_arguments.done', item_id: 'f1', output_index: 1, arguments: args };
+          yield { type: 'response.completed', response: { output_text: `mailing ${ph} [F` } };
+        })();
+      },
+    },
+  };
+  wrapOpenAI(client);
+  const stream = await client.responses.create({ input: `send to ${EMAIL}`, stream: true });
+  const events = [];
+  for await (const event of stream) events.push(event);
+  assert.doesNotMatch(JSON.stringify(events), /FR_EMAIL/);
+
+  const done = events.find((e) => e.type === 'response.output_text.done');
+  const doneAt = events.indexOf(done);
+  const deltas = events.slice(0, doneAt).filter((e) => e.type === 'response.output_text.delta');
+  assert.equal(deltas.map((e) => e.delta).join(''), `mailing ${EMAIL} [F`, 'every piece arrives before its done event');
+  assert.deepEqual(deltas.at(-1), { type: 'response.output_text.delta', delta: '[F', item_id: 'm1', output_index: 0, content_index: 0 });
+  assert.equal(done.text, `mailing ${EMAIL} [F`);
+
+  const args = events.filter((e) => e.type === 'response.function_call_arguments.delta').map((e) => e.delta).join('');
+  assert.deepEqual(JSON.parse(args), { to: EMAIL });
+  assert.equal(events.at(-1).response.output_text, `mailing ${EMAIL} [F`);
+});
+
+test('wrapAnthropic redacts metadata', async () => {
+  let seen;
+  const client = { messages: { create: async (params) => { seen = params; return { content: [] }; } } };
+  wrapAnthropic(client);
+  await client.messages.create({ messages: [{ role: 'user', content: 'hi' }], metadata: { user_id: EMAIL } });
+  assert.match(seen.metadata.user_id, PH);
+});
+
+test('wrapOpenAI wraps Chat Completions and Responses once each', async () => {
+  let calls = 0;
+  const client = {
+    chat: { completions: { create: async () => { calls++; return { choices: [] }; } } },
+    responses: { create: async () => { calls++; return {}; } },
+  };
+  wrapOpenAI(client);
+  wrapOpenAI(client);
+  await client.chat.completions.create({ messages: [] });
+  await client.responses.create({ input: 'x' });
+  assert.equal(calls, 2);
+  assert.throws(() => wrapOpenAI({ chat: {} }), /responses\.create/);
+});

@@ -12,12 +12,12 @@ The [shared conformance corpus](https://github.com/flare-collection/flare-redact
 cargo add flare-redact
 ```
 
-crates.io releases start with the first release after 1.9.1. Until it lands, or
-to pin a tag, depend on the repository:
+To run a commit that is not released yet, or to pin a tag, depend on the
+repository:
 
 ```toml
 [dependencies]
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.13.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.14.0" }
 ```
 
 ```rust

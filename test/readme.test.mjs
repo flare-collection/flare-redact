@@ -45,9 +45,14 @@ test('README links into the guide land on a heading, and its files exist', () =>
   const links = [...readme.matchAll(/docs\/guide\.md#([a-z0-9-]+)/g)].map((m) => m[1]);
   assert.ok(links.length > 5);
   for (const anchor of links) assert.ok(anchors.has(anchor), anchor);
-  for (const [, file] of readme.matchAll(/(?:\]\(|href="|src=")([^)"#:]+?)(?:#[^)"]*)?[)"]/g)) {
-    assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), file);
-  }
+  // npm shows this README without the repository around it, so every link and
+  // image is absolute; one into this repository must still name a real file.
+  const relative = [...readme.matchAll(/(?:\]\(|href="|src=")(?!https?:|#|mailto:)([^)"]+)/g)].map((m) => m[1]);
+  assert.deepEqual(relative, [], 'relative links break on npmjs.com');
+  const repository = /https:\/\/(?:github\.com\/flare-collection\/flare-redact\/(?:blob|tree)\/main|raw\.githubusercontent\.com\/flare-collection\/flare-redact\/main)\/([^)"#\s]+)/g;
+  const files = [...readme.matchAll(repository)].map((m) => m[1]);
+  assert.ok(files.length > 20);
+  for (const file of files) assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), file);
 });
 
 test('the guide links resolve and it uses no long dashes', () => {

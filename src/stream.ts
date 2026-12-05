@@ -1,4 +1,5 @@
 import { Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { redact, RedactionLimitError, type RedactOptions } from './index.js';
 
 export interface RedactStreamOptions extends RedactOptions {
@@ -14,6 +15,9 @@ const PEM_END = /-----END [A-Z0-9 ]{1,60}-----/;
 export function redactStream(opts: RedactStreamOptions = {}): Transform {
   let carry = '';
   let multiline = '';
+  // A chunk may end inside a multibyte character; the decoder holds those
+  // bytes back until the rest arrives instead of printing U+FFFD.
+  const decoder = new StringDecoder('utf8');
   const maxRecordLength = opts.maxRecordLength ?? opts.limits?.maxInputLength ?? 16 * 1024 * 1024;
 
   const processLine = (line: string): string => {
@@ -39,6 +43,9 @@ export function redactStream(opts: RedactStreamOptions = {}): Transform {
     const data = carry + text;
     const lastNewline = data.lastIndexOf('\n');
     if (lastNewline === -1) {
+      if (data.length > maxRecordLength) {
+        throw new RedactionLimitError(`Stream line exceeds the configured limit of ${maxRecordLength}.`);
+      }
       carry = data;
       return '';
     }
@@ -57,14 +64,15 @@ export function redactStream(opts: RedactStreamOptions = {}): Transform {
   return new Transform({
     transform(chunk, _enc, cb) {
       try {
-        cb(null, processCompleteLines(chunk.toString()));
+        const text = typeof chunk === 'string' ? chunk : decoder.write(chunk as Buffer);
+        cb(null, processCompleteLines(text));
       } catch (error) {
         cb(error as Error);
       }
     },
     flush(cb) {
       try {
-        const pending = multiline + carry;
+        const pending = multiline + carry + decoder.end();
         if (!pending) {
           cb(null, '');
           return;

@@ -11,11 +11,11 @@ in every service you own. Every claim below is covered by the
 pip install flare-redact
 ```
 
-PyPI releases start with the first release after 1.9.1. Until it lands, or to
-pin a tag, install from the repository:
+To run a commit that is not released yet, or to pin a tag, install from the
+repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.13.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.14.0#subdirectory=sdk/python"
 ```
 
 ```python

@@ -22,32 +22,113 @@ export function redactPrompt(text: string, opts: VaultOptions = {}): { text: str
 }
 
 /**
- * Wrap an OpenAI client so secrets and PII are stripped from every chat prompt
- * before it leaves your process, and restored in the reply. The model never
- * sees the real values; your app still gets the right answer. Streaming works,
- * and wrapping the same client twice is a no-op.
+ * The request fields, besides the prompt itself, that carry user data to the
+ * provider: the end-user id (often an email) and free-form metadata.
+ */
+function redactFields<P extends Record<string, unknown>>(params: P, vault: Vault, fields: readonly string[]): P {
+  const out: Record<string, unknown> = { ...params };
+  for (const field of fields) {
+    if (params[field] !== undefined && params[field] !== null) out[field] = vault.redact(params[field]);
+  }
+  return out as P;
+}
+
+/**
+ * Wrap an OpenAI client so secrets and PII are stripped from every prompt
+ * before it leaves your process, and restored in the reply. Both the Chat
+ * Completions API (`chat.completions.create`: messages, user, metadata) and
+ * the Responses API (`responses.create`: input, instructions, user, metadata)
+ * are covered. The model never sees the real values; your app still gets the
+ * right answer. Streaming works, and wrapping the same client twice is a no-op.
  *
  * Mutates and returns the client.
  */
 export function wrapOpenAI<T extends OpenAILike>(client: T, opts: VaultOptions = {}): T {
   const completions = client?.chat?.completions as (OpenAICompletions & Marked) | undefined;
-  if (!completions || typeof completions.create !== 'function') {
-    throw new Error('wrapOpenAI: expected a client with chat.completions.create');
+  const responses = client?.responses as (OpenAIResponses & Marked) | undefined;
+  const hasCompletions = !!completions && typeof completions.create === 'function';
+  const hasResponses = !!responses && typeof responses.create === 'function';
+  if (!hasCompletions && !hasResponses) {
+    throw new Error('wrapOpenAI: expected a client with chat.completions.create or responses.create');
   }
-  if (completions[WRAPPED]) return client;
-  const original = completions.create.bind(completions);
 
-  completions.create = (params: OpenAIParams, ...rest: unknown[]) => {
-    const vault = createVault(opts);
-    const messages = Array.isArray(params?.messages) ? vault.redact(params.messages) : params?.messages;
-    const result = original({ ...params, messages }, ...rest);
-    if (params?.stream) return wrapOpenAIStream(result, vault, requestsJsonOutput(params));
-    // vault.restore escapes originals inside strings that are JSON documents,
-    // which covers tool_calls[].function.arguments and JSON-mode content.
-    return Promise.resolve(result).then((res) => vault.restore(res));
-  };
-  completions[WRAPPED] = true;
+  if (hasCompletions && !completions[WRAPPED]) {
+    const original = completions.create.bind(completions);
+    completions.create = (params: OpenAIParams, ...rest: unknown[]) => {
+      const vault = createVault(opts);
+      const redacted = redactFields(params ?? {}, vault, ['messages', 'user', 'metadata']);
+      const result = original(redacted, ...rest);
+      if (params?.stream) return wrapOpenAIStream(result, vault, requestsJsonOutput(params));
+      // vault.restore escapes originals inside strings that are JSON documents,
+      // which covers tool_calls[].function.arguments and JSON-mode content.
+      return Promise.resolve(result).then((res) => vault.restore(res));
+    };
+    completions[WRAPPED] = true;
+  }
+
+  if (hasResponses && !responses[WRAPPED]) {
+    const original = responses.create.bind(responses);
+    responses.create = (params: OpenAIParams, ...rest: unknown[]) => {
+      const vault = createVault(opts);
+      const redacted = redactFields(params ?? {}, vault, ['input', 'instructions', 'user', 'metadata']);
+      const result = original(redacted, ...rest);
+      if (params?.stream) return wrapResponsesStream(result, vault, requestsJsonOutput(params));
+      return Promise.resolve(result).then((res) => vault.restore(res));
+    };
+    responses[WRAPPED] = true;
+  }
   return client;
+}
+
+/**
+ * The Responses API streams typed events. A `*.delta` event carries a piece of
+ * text, restored across piece boundaries per output item and content part; the
+ * matching `*.done` event first gets any text still held back, then is restored
+ * whole, as is every other event (`response.completed` holds the full reply).
+ */
+async function* wrapResponsesStream(result: unknown, vault: Vault, jsonText: boolean): AsyncGenerator<unknown> {
+  const stream = (await result) as AsyncIterable<ResponsesEvent>;
+  const restorers = new Map<string, { restorer: ReturnType<typeof makeStreamRestorer>; event: ResponsesEvent }>();
+  const keyOf = (family: string, event: ResponsesEvent) =>
+    `${family}|${String(event.item_id ?? event.output_index ?? 0)}|${String(event.content_index ?? 0)}`;
+  const tailEvent = (family: string, event: ResponsesEvent, delta: string) => {
+    const out: ResponsesEvent = { type: `${family}.delta`, delta };
+    for (const field of ['item_id', 'output_index', 'content_index', 'summary_index'] as const) {
+      if (event[field] !== undefined) out[field] = event[field];
+    }
+    return out;
+  };
+
+  for await (const event of stream) {
+    const type = typeof event?.type === 'string' ? event.type : '';
+    if (type.endsWith('.delta') && typeof event.delta === 'string') {
+      const family = type.slice(0, -'.delta'.length);
+      const key = keyOf(family, event);
+      let entry = restorers.get(key);
+      if (!entry) {
+        // Tool-call arguments are JSON text; output text is when the request asked for JSON.
+        entry = { restorer: makeStreamRestorer(vault, jsonText || family.endsWith('arguments')), event };
+        restorers.set(key, entry);
+      }
+      yield { ...event, delta: entry.restorer.push(event.delta) };
+      continue;
+    }
+    if (type.endsWith('.done')) {
+      const family = type.slice(0, -'.done'.length);
+      const key = keyOf(family, event);
+      const entry = restorers.get(key);
+      if (entry) {
+        restorers.delete(key);
+        const tail = entry.restorer.flush();
+        if (tail) yield tailEvent(family, entry.event, tail);
+      }
+    }
+    yield vault.restore(event);
+  }
+  for (const [key, entry] of restorers) {
+    const tail = entry.restorer.flush();
+    if (tail) yield tailEvent(key.slice(0, key.indexOf('|')), entry.event, tail);
+  }
 }
 
 async function* wrapOpenAIStream(result: unknown, vault: Vault, jsonContent: boolean): AsyncGenerator<unknown> {
@@ -114,9 +195,10 @@ async function* wrapOpenAIStream(result: unknown, vault: Vault, jsonContent: boo
 }
 
 /**
- * Wrap an Anthropic client so secrets and PII are stripped from every message
- * and the system prompt before it's sent, and restored in the reply. Streaming
- * works, and wrapping the same client twice is a no-op.
+ * Wrap an Anthropic client so secrets and PII are stripped from every message,
+ * the system prompt and the metadata (`metadata.user_id`) before it's sent,
+ * and restored in the reply. Streaming works, and wrapping the same client
+ * twice is a no-op.
  *
  * Mutates and returns the client.
  */
@@ -130,13 +212,7 @@ export function wrapAnthropic<T extends AnthropicLike>(client: T, opts: VaultOpt
 
   messages.create = (params: AnthropicParams, ...rest: unknown[]) => {
     const vault = createVault(opts);
-    const redacted: AnthropicParams = {
-      ...params,
-      messages: Array.isArray(params?.messages)
-        ? vault.redact(params.messages)
-        : params?.messages,
-    };
-    if (params?.system !== undefined) redacted.system = vault.redact(params.system);
+    const redacted = redactFields(params ?? {}, vault, ['messages', 'system', 'metadata']);
     const result = original(redacted, ...rest);
     if (params?.stream) return wrapAnthropicStream(result, vault, requestsJsonOutput(params));
     return Promise.resolve(result).then((res) => vault.restore(res));
@@ -217,9 +293,22 @@ interface OpenAIChunk {
 interface OpenAICompletions {
   create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
 }
-interface OpenAILike {
-  chat: { completions: OpenAICompletions };
+interface OpenAIResponses {
+  create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
 }
+interface ResponsesEvent {
+  type?: string;
+  delta?: unknown;
+  item_id?: unknown;
+  output_index?: unknown;
+  content_index?: unknown;
+  summary_index?: unknown;
+  [k: string]: unknown;
+}
+/** An OpenAI client: Chat Completions, the Responses API, or both. */
+type OpenAILike =
+  | { chat: { completions: OpenAICompletions }; responses?: OpenAIResponses }
+  | { chat?: { completions?: OpenAICompletions }; responses: OpenAIResponses };
 
 interface AnthropicParams {
   messages?: Array<{ content: unknown; [k: string]: unknown }>;

@@ -233,7 +233,7 @@ export const CORE_DETECTORS: Detector[] = [
     id: 'openai_key',
     label: 'OpenAI API key',
     why: 'Bills against your account and reaches your models and data.',
-    pattern: /\bsk-(?!ant-|or-|lf-)(?:proj-)?[A-Za-z0-9_-]{20,64}\b/g,
+    pattern: /\bsk-(?!ant-|or-|lf-)(?:proj-)?[A-Za-z0-9_-]{20,256}\b/g,
     mask: keepPrefix(3),
     default: true,
   },
@@ -302,11 +302,28 @@ export const CORE_DETECTORS: Detector[] = [
     default: true,
   },
   {
+    id: 'cookie_header',
+    label: 'Cookie header',
+    why: 'A Cookie or Set-Cookie value carries the session id, which signs the holder straight in.',
+    // The header to the end of its line, or its quoted value in JSON and dicts.
+    // It must hold a name=value pair, so prose like "cookie: chocolate" is left.
+    pattern: /\b(?:set-)?cookie["']?[ \t]*:[ \t]*(?:"[^"\r\n]*=[^"\r\n]*"|'[^'\r\n]*=[^'\r\n]*'|[^\r\n"']*=[^\r\n"']*)/gi,
+    mask: (m) => m.replace(/^((?:set-)?cookie["']?[ \t]*:[ \t]*["']?)[\s\S]*?(["']?)$/i, '$1***$2'),
+    default: true,
+    risk: 'critical',
+    // Masked whole, so it must win over the assignments and tokens inside it
+    // (`csrftoken=…; sessionid=…`), however many of them there are.
+    priority: 1_000_000_000,
+    confidence: 0.95,
+  },
+  {
     id: 'generic_assignment',
     label: 'Assigned secret',
     why: 'A value assigned to a sensitive-looking field name (password=…, 密码: …) in any language.',
     pattern: assignmentPattern(),
-    mask: (m) => m.replace(/([:=]\s*["']?)([^\s"',;]{4,})(["']?)\s*$/u, '$1***$3'),
+    // Everything after the operator and an opening quote, up to a closing quote:
+    // a quoted passphrase is masked whole, spaces and all.
+    mask: (m) => m.replace(/^([\s\S]*?[:=]\s*["']?)[\s\S]{4,}?(["']?)$/u, '$1***$2'),
     default: true,
     tags: ['secret'],
   },

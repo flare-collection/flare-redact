@@ -68,7 +68,11 @@ export interface GatewayConfig {
   token?: string;
   policy: RedactOptions;
   routes: RouteConfig[];
-  sessions: { ttlMs: number; max: number };
+  /**
+   * Vault sessions: how long one lives unused, how many are kept at once, and
+   * how many placeholders one may hold before it refuses to redact more.
+   */
+  sessions: { ttlMs: number; max: number; maxEntries: number };
   /** Operator-owned FlareFlow policy exposed through authenticated /v1/flows endpoints. */
   agentFlow: {
     enabled: boolean;
@@ -77,7 +81,11 @@ export interface GatewayConfig {
     ttlMs: number;
     max: number;
   };
-  limits: { maxBodyBytes: number; requestTimeoutMs: number };
+  /**
+   * `maxResponseBytes` caps an upstream response the gateway holds in memory to
+   * restore it, and a single streamed event; a passthrough stream is not held.
+   */
+  limits: { maxBodyBytes: number; maxResponseBytes: number; requestTimeoutMs: number };
   /** Count findings per detector for logs and metrics. Costs one extra scan. */
   auditFindings: boolean;
   metrics: boolean;
@@ -97,13 +105,18 @@ const DEFAULTS: GatewayConfig = {
   listen: { host: '127.0.0.1', port: DEFAULT_PORT },
   policy: {},
   routes: [],
-  sessions: { ttlMs: 30 * 60_000, max: 10_000 },
+  sessions: { ttlMs: 30 * 60_000, max: 10_000, maxEntries: 10_000 },
   agentFlow: { enabled: false, sinks: {}, limits: {}, ttlMs: 30 * 60_000, max: 10_000 },
-  limits: { maxBodyBytes: 8 * 1024 * 1024, requestTimeoutMs: 120_000 },
+  limits: { maxBodyBytes: 8 * 1024 * 1024, maxResponseBytes: 32 * 1024 * 1024, requestTimeoutMs: 120_000 },
   auditFindings: true,
   metrics: true,
   log: 'info',
 };
+
+/** The longest delay a Node timer keeps: a larger one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+/** The most bytes the gateway will hold for one body: 1 GiB. */
+const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
 
 /** Paths the gateway answers itself; a route may not claim them. */
 export const RESERVED_PREFIXES = ['/healthz', '/readyz', '/metrics', '/v1/'];
@@ -190,6 +203,27 @@ function positiveInteger(value: string | undefined, where: string): number | und
   return parsed;
 }
 
+/** The fields of `values` that are set. */
+function defined<T extends Record<string, number | undefined>>(values: T): Partial<Record<keyof T, number>> {
+  const out: Partial<Record<keyof T, number>> = {};
+  for (const [key, value] of Object.entries(values)) if (value !== undefined) out[key as keyof T] = value;
+  return out;
+}
+
+/**
+ * A count or a duration from a config file: a whole number from 1 to `max`.
+ * JSON gives no types, so `"30000"`, `-1`, `0.5` and `1e400` are refused here
+ * rather than turning into a limit that never trips or always does.
+ */
+function boundedInteger(value: unknown, where: string, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > max) {
+    throw new GatewayConfigError(
+      `${where} must be a whole number from 1 to ${max.toLocaleString('en-US')}, received ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
 function csv(value: string | undefined): string[] | undefined {
   if (!value) return undefined;
   const items = value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -217,13 +251,18 @@ export function configFromEnv(env: NodeJS.ProcessEnv): RawConfig {
   if (env.FLARE_REDACT_SECRET) policy.transformSecret = env.FLARE_REDACT_SECRET;
   if (Object.keys(policy).length) raw.policy = policy;
 
-  const maxBodyBytes = positiveInteger(env.FLARE_GATEWAY_MAX_BODY_BYTES, 'FLARE_GATEWAY_MAX_BODY_BYTES');
-  const requestTimeoutMs = positiveInteger(env.FLARE_GATEWAY_TIMEOUT_MS, 'FLARE_GATEWAY_TIMEOUT_MS');
-  if (maxBodyBytes || requestTimeoutMs) {
-    raw.limits = { ...(maxBodyBytes ? { maxBodyBytes } : {}), ...(requestTimeoutMs ? { requestTimeoutMs } : {}) };
-  }
-  const ttlMs = positiveInteger(env.FLARE_GATEWAY_SESSION_TTL_MS, 'FLARE_GATEWAY_SESSION_TTL_MS');
-  if (ttlMs) raw.sessions = { ttlMs };
+  const limits = {
+    maxBodyBytes: positiveInteger(env.FLARE_GATEWAY_MAX_BODY_BYTES, 'FLARE_GATEWAY_MAX_BODY_BYTES'),
+    maxResponseBytes: positiveInteger(env.FLARE_GATEWAY_MAX_RESPONSE_BYTES, 'FLARE_GATEWAY_MAX_RESPONSE_BYTES'),
+    requestTimeoutMs: positiveInteger(env.FLARE_GATEWAY_TIMEOUT_MS, 'FLARE_GATEWAY_TIMEOUT_MS'),
+  };
+  if (Object.values(limits).some((value) => value !== undefined)) raw.limits = defined(limits);
+  const sessions = {
+    ttlMs: positiveInteger(env.FLARE_GATEWAY_SESSION_TTL_MS, 'FLARE_GATEWAY_SESSION_TTL_MS'),
+    max: positiveInteger(env.FLARE_GATEWAY_SESSION_MAX, 'FLARE_GATEWAY_SESSION_MAX'),
+    maxEntries: positiveInteger(env.FLARE_GATEWAY_SESSION_MAX_ENTRIES, 'FLARE_GATEWAY_SESSION_MAX_ENTRIES'),
+  };
+  if (Object.values(sessions).some((value) => value !== undefined)) raw.sessions = defined(sessions);
   if (env.FLARE_GATEWAY_LOG) raw.log = env.FLARE_GATEWAY_LOG as GatewayConfig['log'];
   if (env.FLARE_GATEWAY_METRICS === 'false') raw.metrics = false;
   if (env.FLARE_GATEWAY_AUDIT_FINDINGS === 'false') raw.auditFindings = false;
@@ -324,13 +363,23 @@ export function resolveConfig(...layers: Array<RawConfig | undefined>): GatewayC
     policy: raw.policy ?? DEFAULTS.policy,
     routes,
     sessions: {
-      ttlMs: raw.sessions?.ttlMs ?? DEFAULTS.sessions.ttlMs,
-      max: raw.sessions?.max ?? DEFAULTS.sessions.max,
+      ttlMs: boundedInteger(raw.sessions?.ttlMs ?? DEFAULTS.sessions.ttlMs, 'sessions.ttlMs', MAX_TIMER_MS),
+      max: boundedInteger(raw.sessions?.max ?? DEFAULTS.sessions.max, 'sessions.max', 1_000_000),
+      maxEntries: boundedInteger(raw.sessions?.maxEntries ?? DEFAULTS.sessions.maxEntries, 'sessions.maxEntries', 10_000_000),
     },
     agentFlow,
     limits: {
-      maxBodyBytes: raw.limits?.maxBodyBytes ?? DEFAULTS.limits.maxBodyBytes,
-      requestTimeoutMs: raw.limits?.requestTimeoutMs ?? DEFAULTS.limits.requestTimeoutMs,
+      maxBodyBytes: boundedInteger(raw.limits?.maxBodyBytes ?? DEFAULTS.limits.maxBodyBytes, 'limits.maxBodyBytes', MAX_BUFFER_BYTES),
+      maxResponseBytes: boundedInteger(
+        raw.limits?.maxResponseBytes ?? DEFAULTS.limits.maxResponseBytes,
+        'limits.maxResponseBytes',
+        MAX_BUFFER_BYTES,
+      ),
+      requestTimeoutMs: boundedInteger(
+        raw.limits?.requestTimeoutMs ?? DEFAULTS.limits.requestTimeoutMs,
+        'limits.requestTimeoutMs',
+        MAX_TIMER_MS,
+      ),
     },
     auditFindings: raw.auditFindings ?? DEFAULTS.auditFindings,
     metrics: raw.metrics ?? DEFAULTS.metrics,

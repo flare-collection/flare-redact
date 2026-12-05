@@ -1,5 +1,90 @@
 # Changelog
 
+## 1.14.0 (2026-12-04)
+
+### Fixed: secrets that came out in part or in clear
+
+- **OpenAI project keys in free text.** `openai_key` stopped at 64 characters
+  after `sk-`, but a project key (`sk-proj-...`) runs to about 164, so a key in
+  a log line was matched only in part or not at all. The limit is now 256, in
+  all six engines.
+- **Quoted values with spaces.** `password = "correct horse battery staple"`
+  came out as `password = "*** horse battery staple"`: the assignment detector
+  stopped at the first space. A quoted value is now masked up to its closing
+  quote, spaces, commas, semicolons and escaped quotes included. An unquoted
+  value still ends at whitespace.
+- **Every console method.** `wrapConsole` and `flare-redact/register` covered
+  `log`, `info`, `warn`, `error` and `debug`, while the README promised every
+  `console` call. `trace`, `dir`, `dirxml`, `table`, `assert`, `group`,
+  `groupCollapsed` and `timeLog` are redacted too now, in shadow and audit mode
+  as well. Timer and counter labels (`time`, `count`) are left as they are,
+  since they name the timer.
+- **Cookies and session ids in free text.** A new `cookie_header` detector
+  masks the value of a `Cookie:` or `Set-Cookie:` header, or of a `cookie`
+  field in JSON, whole: every pair in it, not only the ones with a secret
+  looking name. `session_id`, `sessionid`, `session-id`, `jsessionid` and
+  `phpsessid` assignments (`?session_id=...`) are masked like `password=`.
+- **Phrases with spaces in the 24 languages.** The assignment detector and the
+  key rule knew `motdepasse` and `كلمةالمرور` but not how people write them:
+  `mot de passe`, `mật khẩu`, `كلمة المرور`, `رمز عبور`, `kata sandi`,
+  `κωδικός πρόσβασης`, `api key` and 51 more phrases are listed now, with any
+  run of spaces or tabs between the words. The tests cover a password
+  assignment in each of the 24 languages, in all six engines.
+- **OpenAI Responses API, `user` and `metadata`.** `wrapOpenAI` wrapped only
+  Chat Completions. `responses.create` is covered now: `input` and
+  `instructions` are redacted, the reply is restored, and streamed `*.delta`
+  events are restored across chunk boundaries. On both APIs the `user` id and
+  the `metadata` are redacted, and `wrapAnthropic` redacts `metadata.user_id`.
+- **Getters, Headers and FormData.** An own getter was dropped from the
+  redacted copy; it is now read once and its value masked. A `Headers` object
+  made the copy throw (`Cannot read private member`); it is now rebuilt with
+  `authorization`, `cookie`, `x-api-key` and the like masked by name.
+  `FormData` is rebuilt with its strings masked and its files kept, and a
+  `Request` or `Response` becomes its method or status, url and masked
+  headers. `scan` reports what is inside all of them.
+
+### Fixed
+
+- `redactAsync` awaited a Promise it found in the input and copied a WeakMap
+  or WeakSet into an object that then threw. It now runs the same walker as
+  `redact`, once to collect the strings for the async provider and once to
+  build the copy, so both give the same result and the provider is asked once
+  for each distinct string.
+- `WeakRef`, `FinalizationRegistry`, `Blob`, streams, `AbortSignal` and the
+  other built-ins that keep their state in internal slots are passed through
+  instead of copied into objects that throw.
+- `redactStream` decodes chunks with a `StringDecoder`, so a multibyte
+  character split between two chunks no longer comes out as U+FFFD. A line
+  that grows past `maxRecordLength` without a newline now fails closed, as a
+  multiline record already did.
+- `scan` with `paths` ignored the allowlist: a value at a path that `redact`
+  kept was still reported as `sensitive_path`. It is dropped now, as `redact`
+  drops it.
+
+### Gateway: limits on what it holds
+
+- `limits.maxResponseBytes` (default 32 MiB, `FLARE_GATEWAY_MAX_RESPONSE_BYTES`)
+  caps a response the gateway holds whole to restore it, and a single streamed
+  event. An upstream past it gets a 502 `ERR_RESPONSE_TOO_LARGE` instead of
+  filling memory. A passthrough stream is not held and not capped.
+- `sessions.maxEntries` (default 10,000, `FLARE_GATEWAY_SESSION_MAX_ENTRIES`)
+  caps the placeholders one server-side session holds. Past it, redact answers
+  413 `ERR_SESSION_FULL` and restore keeps working. `FLARE_GATEWAY_SESSION_MAX`
+  sets `sessions.max`.
+- `sessions.ttlMs`, `sessions.max`, `limits.maxBodyBytes` and
+  `limits.requestTimeoutMs` from a config file are checked now: a string, a
+  negative number, a fraction or a timeout longer than a Node timer can hold
+  stops the gateway at startup.
+
+### Docs
+
+- The README links and images are absolute, so they work on npmjs.com, where
+  `docs/guide.md`, `CHANGELOG.md` and `CONTRIBUTING.md` are not shipped.
+- The install notes no longer say that PyPI and crates.io releases are still
+  to come, and `MIGRATION.md` recommends `^1.14.0`.
+- The pack has 146 detectors and the conformance corpus 13 new cases (250 in
+  all).
+
 ## 1.13.1 (2026-11-28)
 
 ### Security: values under sensitive keys were kept when they were not strings (GHSA-3w4p-rh85-rprm)

@@ -389,10 +389,10 @@ the first release after 1.9.1. Until it lands, or to pin a tag, install them
 from the repository:
 
   Python  pip install "flare-redact @ \\
-            git+https://github.com/flare-collection/flare-redact@v1.13.1#subdirectory=sdk/python"
+            git+https://github.com/flare-collection/flare-redact@v1.14.0#subdirectory=sdk/python"
 
   Rust    flare-redact = { git = "https://github.com/flare-collection/flare-redact", \\
-                           tag = "v1.13.1" }
+                           tag = "v1.14.0" }
 
 They are not ports that drift. All six implement FRS-1, the specification in
 spec/SPEC.md, and all six run the same conformance corpus in spec/conformance/
@@ -419,8 +419,13 @@ Gateway:
   FLARE_GATEWAY_PORT             bind port (default 8787)
   FLARE_GATEWAY_TOKEN            bearer token required by the /v1 API
   FLARE_GATEWAY_MAX_BODY_BYTES   request body cap
+  FLARE_GATEWAY_MAX_RESPONSE_BYTES
+                                 cap on a response held to restore it
   FLARE_GATEWAY_TIMEOUT_MS       upstream timeout
   FLARE_GATEWAY_SESSION_TTL_MS   how long a server-side vault lives
+  FLARE_GATEWAY_SESSION_MAX      how many server-side vaults are kept
+  FLARE_GATEWAY_SESSION_MAX_ENTRIES
+                                 placeholders one server-side vault may hold
   FLARE_GATEWAY_LOG              silent | info | debug
   FLARE_REDACT_ONLY / _ENABLE / _DISABLE / _MODE / _SECRET
                                  the policy, for containers

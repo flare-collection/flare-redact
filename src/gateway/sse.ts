@@ -23,6 +23,11 @@ export { requestsJsonOutput } from '../vault.js';
 export interface SseRestoreOptions {
   /** The request asked for JSON output, so streamed answer text is JSON. */
   jsonOutput?: boolean;
+  /**
+   * The longest event held while waiting for its end. An upstream that never
+   * ends an event makes push() throw instead of growing the buffer for ever.
+   */
+  maxEventChars?: number;
 }
 
 export interface SseRestorer {
@@ -167,6 +172,7 @@ export function sseRestorer(vault: Vault, options: SseRestoreOptions = {}): SseR
   const restoreWhole = buildJsonAwareRestore(entries);
   const restorePlain = buildRestore(entries);
   const jsonOutput = options.jsonOutput === true;
+  const maxEventChars = options.maxEventChars ?? Number.POSITIVE_INFINITY;
   const pending = new Map<string, Pending>();
   let buffer = '';
 
@@ -241,6 +247,9 @@ export function sseRestorer(vault: Vault, options: SseRestoreOptions = {}): SseR
         const end = match.index + match[0].length;
         out += handle(buffer.slice(0, end));
         buffer = buffer.slice(end);
+      }
+      if (buffer.length > maxEventChars) {
+        throw new RangeError(`a streamed event is longer than ${maxEventChars} characters`);
       }
       return out;
     },
