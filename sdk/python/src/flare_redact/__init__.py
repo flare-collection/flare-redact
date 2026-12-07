@@ -52,7 +52,7 @@ from .pack import Detector, Pack, PackError, core_pack, load_pack
 from .transforms import pseudonymize, surrogate
 from .vault import Session, StreamRestorer, Vault, build_restore, restore
 
-__version__ = "1.15.1"
+__version__ = "1.16.0"
 
 #: The FRS-1 revision this engine implements.
 SPEC_REVISION = "FRS-1"

@@ -219,8 +219,20 @@ export function mapGraph(
       return rule?.replace(printedText(value)) ?? value;
     }
     if (!value || typeof value !== 'object') return value;
-    if (value instanceof PathHit) return value.value;
     const cache = hot ? seenHot : seen;
+    // Plain objects are most of what a log record holds. Their prototype is
+    // Object.prototype or null, so no instanceof check below can be true for
+    // them; the two checks that read internal slots instead are kept.
+    const proto = Object.getPrototypeOf(value);
+    if ((proto === Object.prototype || proto === null) && !Array.isArray(value) && !ArrayBuffer.isView(value)) {
+      const cached = cache.get(value);
+      if (cached !== undefined) return cached;
+      const out = Object.create(proto) as Record<PropertyKey, unknown>;
+      cache.set(value, out);
+      copyEnumerable(value, out, walk, hot, rule);
+      return out;
+    }
+    if (value instanceof PathHit) return value.value;
     const cached = cache.get(value);
     if (cached !== undefined) return cached;
 

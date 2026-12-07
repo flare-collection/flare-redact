@@ -91,11 +91,11 @@
         <tr><td>veilit 1.0.1</td><td>1.6 k</td><td>key list and value detectors</td><td>19 µs</td><td>8 of 9</td><td>nothing</td></tr>
         <tr><td>@redactpii/node 1.0.19</td><td>25 k</td><td>PII patterns in text</td><td>33 µs</td><td>3 of 9</td><td>nothing</td></tr>
         <tr><td>@visulima/redact 5.0.0</td><td>23 k</td><td>key rules and patterns</td><td>308 µs</td><td>6 of 9</td><td>host, URL path</td></tr>
-        <tr><td>Flare Redact 1.15, paths only</td><td>13 k</td><td>paths you list</td><td>9.2 µs</td><td>5 of 9</td><td>nothing</td></tr>
-        <tr><td><strong>Flare Redact 1.15, defaults</strong></td><td>13 k</td><td>value detectors and key names</td><td>51 µs</td><td><strong>9 of 9</strong></td><td>nothing</td></tr>
+        <tr><td>Flare Redact 1.16, paths only</td><td>13 k</td><td>paths you list</td><td>9.2 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td><strong>Flare Redact 1.16, defaults</strong></td><td>13 k</td><td>value detectors and key names</td><td>18 µs</td><td><strong>9 of 9</strong></td><td>nothing</td></tr>
       </tbody>
     </table>
-    <p>Node 22.23 on an Apple A18 Pro. Each time is the middle of three runs of the script, and each run is the median of 7 rounds of 20,000 records; expect 10 to 20 percent between runs. Downloads are npm's figures for the week of November 30 to December 6, 2026. The script is <a href="https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs"><code>bench/object-redactors.mjs</code></a>; it skips any library you have not installed.</p>
+    <p>Node 22.23 on an Apple A18 Pro. Each time is the middle of three runs of the script, and each run is the median of 7 rounds of 20,000 records; expect 10 to 20 percent between runs. Flare Redact's rows are version 1.16.0, which skips the patterns a string cannot match. Downloads are npm's figures for the week of November 30 to December 6, 2026. The script is <a href="https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs"><code>bench/object-redactors.mjs</code></a>; it skips any library you have not installed.</p>
 
     <h2>What each one missed</h2>
     <ul>
@@ -114,8 +114,8 @@
     <h3>Secrets also end up inside strings</h3>
     <p>This is the usual case in real logs: an exception message with a connection string, a URL with a token in its query, a user's email inside <code>msg</code>, an LLM prompt. You need a library that reads values.</p>
     <ul>
-      <li><strong>Flare Redact</strong> has 156 detectors for API keys, tokens and PII, keeps look-alikes such as <code>max_tokens</code> readable, finds <code>password=</code> in 24 languages, and works with pino, Winston, console, Sentry, fetch, streams and the OpenAI and Anthropic SDKs. Zero dependencies, and the same rules run in Python, Go, Rust, Java and .NET. It costs about 51 µs a record here, or roughly 20,000 log lines a second on one core.</li>
-      <li><strong>veilit</strong> caught 8 of 9 at 19 µs; worth a look if that trade suits you.</li>
+      <li><strong>Flare Redact</strong> has 156 detectors for API keys, tokens and PII, keeps look-alikes such as <code>max_tokens</code> readable, finds <code>password=</code> in 24 languages, and works with pino, Winston, console, Sentry, fetch, streams and the OpenAI and Anthropic SDKs. Zero dependencies, and the same rules run in Python, Go, Rust, Java and .NET. It costs about 18 µs a record here, or roughly 55,000 log lines a second on one core.</li>
+      <li><strong>veilit</strong> also reads values, and caught 8 of 9 at 19 µs.</li>
     </ul>
     <h3>You redact prose, not logs</h3>
     <p>For names and addresses in free text, <strong>@redactpii/node</strong> covers the common US patterns, and Flare Redact has an opt-in recogniser (<code>enable: ['entities']</code>) for names, addresses, phones and dates in 24 languages without a model.</p>
@@ -137,7 +137,7 @@ const logger = pino({
     <h3>Does pino's redact option catch API keys in log messages?</h3>
     <p>No. It hides the paths you list. A key or an email inside the message string stays, as the table shows for @pinojs/redact.</p>
     <h3>Is reading every value safe for performance?</h3>
-    <p>It costs more: about 51 µs a record for Flare Redact against 1.6 µs for fast-redact. For most services that is well under the cost of writing the log line. Measure on your own records with the script above before deciding.</p>
+    <p>It costs more: about 18 µs a record for Flare Redact against 1.6 µs for fast-redact. For most services that is well under the cost of writing the log line. Measure on your own records with the script above before deciding.</p>
 
     <div class="next">
       <h2>Next</h2>

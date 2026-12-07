@@ -67,7 +67,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
   value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
 - 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 37 KB gzipped `flare-redact/lite` for the browser.
+  `import` or `require`, and a 40 KB gzipped `flare-redact/lite` for the browser.
 - 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
   spec and pass the same conformance suite.
 
@@ -224,7 +224,7 @@ Polars, and `redact(note)` in DuckDB ([details](https://github.com/flare-collect
 | Microsoft Presidio | Model-based PII detection in prose, as a Python service | Runs in-process with no model and no dependencies; plug a model in with `semanticProvider` when you need that recall |
 
 On one log record with nine planted secrets, fast-redact with five listed paths
-takes 1.6 µs and catches 5; flare-redact with its defaults takes 51 µs and
+takes 1.6 µs and catches 5; flare-redact with its defaults takes 18 µs and
 catches all 9, including the key and email in the message, the token in a URL
 and the password in an error string. If the paths are all you need, fast-redact
 is faster. Run [`bench/object-redactors.mjs`](https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs) on your

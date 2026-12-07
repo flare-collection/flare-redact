@@ -261,7 +261,10 @@ For a subject string *S* and a resolved, ordered detector list *D*:
 2. For each detector *d* in *D*, **in pack order**:
    1. If `prefilter` is set and none of its literals occurs in *S′*, compared
       case-insensitively ([§2](#flags)), skip *d*. A prefilter only saves work: it
-      must never skip a detector whose pattern would match.
+      must never skip a detector whose pattern would match. An engine may skip
+      *d* by any other test that keeps that guarantee, for example a minimum
+      match length or characters every match must contain, worked out from
+      `pattern`. The findings must be the same as without the test.
    2. Scan *S′* left to right for successive non-overlapping matches of `pattern`.
    3. For each match:
       1. Take the span of capture group `capture` (0 = whole match). If the group
