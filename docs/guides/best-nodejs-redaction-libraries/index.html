@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Best Node.js Redaction Libraries (2026): 9 Compared and Benchmarked | Flare Redact</title>
+  <meta name="description" content="fast-redact, @pinojs/redact, @hackylabs/deep-redact, redact-object, veilit, @visulima/redact, @redactpii/node and Flare Redact on one log record: speed, which secrets each catches, and when to pick which.">
+  <link rel="canonical" href="https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Best Node.js redaction libraries (2026): 9 compared and benchmarked">
+  <meta property="og:description" content="One log record, nine planted secrets, nine libraries: how fast each is, what each catches, and which to pick.">
+  <meta property="og:url" content="https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/">
+  <meta property="og:image" content="https://flare-collection.github.io/flare-redact/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="flare-redact: keep secrets and PII out of logs, LLM prompts and Sentry">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="../../site.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Best Node.js redaction libraries (2026): 9 compared and benchmarked",
+    "description": "Speed and coverage of nine Node.js redaction libraries on one log record with nine planted secrets.",
+    "datePublished": "2026-12-08",
+    "dateModified": "2026-12-08",
+    "author": { "@type": "Person", "name": "Umud Hasanli", "url": "https://github.com/umudhasanli" },
+    "publisher": { "@type": "Organization", "name": "Flare Collection", "url": "https://github.com/flare-collection" },
+    "mainEntityOfPage": "https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/",
+    "proficiencyLevel": "Intermediate",
+    "dependencies": "Node.js 20 or newer"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "What is the fastest redaction library for Node.js?",
+        "acceptedAnswer": { "@type": "Answer", "text": "fast-redact, at about 1.6 microseconds for a log record with five listed paths. It compiles the paths you name into code and touches nothing else, so it only hides values at those paths." }
+      },
+      {
+        "@type": "Question",
+        "name": "Which Node.js redaction library finds secrets inside strings?",
+        "acceptedAnswer": { "@type": "Answer", "text": "Path and key-name redactors (fast-redact, pino's redact option, @hackylabs/deep-redact, redact-object) do not look inside strings. Flare Redact and veilit read every value; in this benchmark Flare Redact caught all nine planted secrets and veilit eight." }
+      },
+      {
+        "@type": "Question",
+        "name": "Does pino's redact option detect API keys in log messages?",
+        "acceptedAnswer": { "@type": "Answer", "text": "No. pino's redact option runs @pinojs/redact (formerly fast-redact) on the paths you list. A key or an email inside the message string stays. Add a value scanner such as flare-redact/pino next to it." }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <nav class="site-nav" aria-label="Main navigation">
+    <div class="inner">
+      <a class="brand" href="../../">flare<span>-redact</span></a>
+      <div class="nav-links">
+        <a href="../">Guides</a>
+        <a href="https://github.com/flare-collection/flare-redact">GitHub</a>
+        <a href="https://www.npmjs.com/package/flare-redact">npm</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page">
+    <div class="breadcrumbs"><a href="../../">Home</a> / <a href="../">Guides</a> / Redaction libraries compared</div>
+    <p class="eyebrow">Comparison</p>
+    <h1>Best Node.js redaction libraries (2026): 9 compared and benchmarked</h1>
+    <p class="lede">There are two kinds of redaction library for Node.js: ones that hide the fields you name, and ones that read every value. They answer different questions, so "the best one" depends on which question you have. Here are nine of them on the same log record.</p>
+    <p class="meta">By <a href="https://github.com/umudhasanli">Umud Hasanli</a>, who maintains Flare Redact, one of the libraries below · December 8, 2026 · Every number comes from a public script you can rerun</p>
+
+    <div class="answer"><strong>Short answer:</strong> if every sensitive value sits at a field you can list, use <strong>fast-redact</strong> or pino's built-in <code>redact</code>: nothing is faster. If you match fields by name at any depth, <strong>@hackylabs/deep-redact</strong> is the most used. If secrets also end up inside strings (a key in an error message, a token in a URL, an email in a log line), you need a library that reads values: <strong>Flare Redact</strong> caught 9 of 9 here, veilit 8 of 9.</div>
+
+    <h2>The test</h2>
+    <p>One structured log record, the kind pino or Winston writes, with nine secrets planted where they end up in real logs: an <code>authorization</code> and a <code>cookie</code> header, two password fields, a card number in an array item, and four values inside strings: a Stripe key and an email in the message, a GitHub token in a URL query, and a database password in an error URL. Eleven ordinary values (method, host, user agent, port, error code, SKUs, timestamp, path) must come through unchanged.</p>
+    <p>Each library gets the configuration its README recommends, with every sensitive field listed where it takes a list. A secret counts as caught when it no longer appears in the JSON line the library produces.</p>
+
+    <h2>Results</h2>
+    <table>
+      <thead><tr><th>Library</th><th>Weekly downloads</th><th>How it finds secrets</th><th>Per record</th><th>Caught</th><th>Broke</th></tr></thead>
+      <tbody>
+        <tr><td>fast-redact 3.5.0</td><td>14.0 M</td><td>paths you list</td><td>1.6 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td>@pinojs/redact 0.4.0</td><td>61.0 M</td><td>paths you list (pino's <code>redact</code>)</td><td>4.1 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td>redact-object 5.0.0</td><td>50 k</td><td>key names you list</td><td>8.7 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td>@hackylabs/deep-redact 4.1.0</td><td>111 k</td><td>key names you list</td><td>15 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td>veilit 1.0.1</td><td>1.6 k</td><td>key list and value detectors</td><td>19 µs</td><td>8 of 9</td><td>nothing</td></tr>
+        <tr><td>@redactpii/node 1.0.19</td><td>25 k</td><td>PII patterns in text</td><td>33 µs</td><td>3 of 9</td><td>nothing</td></tr>
+        <tr><td>@visulima/redact 5.0.0</td><td>23 k</td><td>key rules and patterns</td><td>308 µs</td><td>6 of 9</td><td>host, URL path</td></tr>
+        <tr><td>Flare Redact 1.15, paths only</td><td>13 k</td><td>paths you list</td><td>9.2 µs</td><td>5 of 9</td><td>nothing</td></tr>
+        <tr><td><strong>Flare Redact 1.15, defaults</strong></td><td>13 k</td><td>value detectors and key names</td><td>51 µs</td><td><strong>9 of 9</strong></td><td>nothing</td></tr>
+      </tbody>
+    </table>
+    <p>Node 22.23 on an Apple A18 Pro. Each time is the middle of three runs of the script, and each run is the median of 7 rounds of 20,000 records; expect 10 to 20 percent between runs. Downloads are npm's figures for the week of November 30 to December 6, 2026. The script is <a href="https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs"><code>bench/object-redactors.mjs</code></a>; it skips any library you have not installed.</p>
+
+    <h2>What each one missed</h2>
+    <ul>
+      <li><strong>fast-redact, @pinojs/redact, redact-object, @hackylabs/deep-redact:</strong> the four values inside strings. That is by design: they never read a value, which is why they are fast. @hackylabs/deep-redact can scan strings too, with <code>stringTests</code> patterns you write yourself.</li>
+      <li><strong>veilit:</strong> the email in the message.</li>
+      <li><strong>@visulima/redact</strong> (credential and PII rules, the set its README recommends): the cookie header, the <code>db_password</code> field and the Stripe key. It also masked the API host name and the URL path, which are not secret. Its NLP scanner is optional and was not loaded.</li>
+      <li><strong>@redactpii/node:</strong> it is built for PII in prose (names after a greeting, emails, US phones, cards, SSNs), not for credentials, so the headers, both password fields, the key and the token stayed.</li>
+      <li><strong>Flare Redact:</strong> nothing on this record. With only <code>paths</code> it does the same job as fast-redact and misses the same four.</li>
+    </ul>
+
+    <h2>Which one to pick</h2>
+    <h3>You know every field that can hold a secret</h3>
+    <p>Use <strong>fast-redact</strong>, or pino's <code>redact</code> option if you log with pino (it runs @pinojs/redact, which does not mutate your object). At under 5 µs a record, redaction costs nothing measurable. The risk is the field you did not list, and every value that is not a field.</p>
+    <h3>You match fields by name at any depth</h3>
+    <p><strong>@hackylabs/deep-redact</strong> is the most used and has the most options (paths, key rules, depth and size limits, your own string patterns). <strong>redact-object</strong> is the small, simple one.</p>
+    <h3>Secrets also end up inside strings</h3>
+    <p>This is the usual case in real logs: an exception message with a connection string, a URL with a token in its query, a user's email inside <code>msg</code>, an LLM prompt. You need a library that reads values.</p>
+    <ul>
+      <li><strong>Flare Redact</strong> has 156 detectors for API keys, tokens and PII, keeps look-alikes such as <code>max_tokens</code> readable, finds <code>password=</code> in 24 languages, and works with pino, Winston, console, Sentry, fetch, streams and the OpenAI and Anthropic SDKs. Zero dependencies, and the same rules run in Python, Go, Rust, Java and .NET. It costs about 51 µs a record here, or roughly 20,000 log lines a second on one core.</li>
+      <li><strong>veilit</strong> caught 8 of 9 at 19 µs; worth a look if that trade suits you.</li>
+    </ul>
+    <h3>You redact prose, not logs</h3>
+    <p>For names and addresses in free text, <strong>@redactpii/node</strong> covers the common US patterns, and Flare Redact has an opt-in recogniser (<code>enable: ['entities']</code>) for names, addresses, phones and dates in 24 languages without a model.</p>
+
+    <h2>You can use two</h2>
+    <p>Keep pino's <code>redact</code> paths for the fields you know, and add a value scanner for everything else:</p>
+    <pre><code>import pino from 'pino';
+import { pinoRedact } from 'flare-redact/pino';
+
+const logger = pino({
+  ...pinoRedact(),
+  redact: ['req.headers.authorization', 'user.password'],
+});</code></pre>
+    <p>The <a href="../migrate-to-flare-redact/">switching guide</a> maps every fast-redact, pino and deep-redact option and shows the output before and after.</p>
+
+    <h2>FAQ</h2>
+    <h3>What is the fastest redaction library for Node.js?</h3>
+    <p>fast-redact, at about 1.6 µs for this record with five listed paths. It compiles the paths into code and touches nothing else.</p>
+    <h3>Does pino's redact option catch API keys in log messages?</h3>
+    <p>No. It hides the paths you list. A key or an email inside the message string stays, as the table shows for @pinojs/redact.</p>
+    <h3>Is reading every value safe for performance?</h3>
+    <p>It costs more: about 51 µs a record for Flare Redact against 1.6 µs for fast-redact. For most services that is well under the cost of writing the log line. Measure on your own records with the script above before deciding.</p>
+
+    <div class="next">
+      <h2>Next</h2>
+      <p><a href="../redact-secrets-nodejs-logs/">Redact secrets in Node.js logs</a> for pino, Winston, console and streams, or <a href="../why-log-redaction-misses-errors/">why log redaction misses errors and objects</a>.</p>
+    </div>
+  </main>
+
+  <footer class="site-footer">Flare Redact · MIT · <a href="https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs">benchmark script</a></footer>
+</body>
+</html>
