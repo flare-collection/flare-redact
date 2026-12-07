@@ -3,6 +3,7 @@ import { hmacFingerprint } from './crypto.js';
 import { pseudonymize, surrogate } from './transforms.js';
 import { isSensitiveKeyName } from './i18n.js';
 import { normalizeKeyName, prefilterPattern } from './fold.js';
+import { BoundsIndex, mayMatch, regexBounds, type RegexBounds } from './regex-bounds.js';
 import { buildTermsDetector, type TermSpec } from './terms.js';
 import { secretProbability } from './ml.js';
 import type { EntityLabel, EntityOptions } from './entities.js';
@@ -332,19 +333,57 @@ interface PlanEntry {
   det: Detector;
   re: RegExp;
   prefilter: RegExp | undefined;
+  /** What a string must have for the pattern to match it (regex-bounds.ts). */
+  bounds: RegexBounds;
+  /** Its position in the plan, for BoundsIndex. */
+  index: number;
 }
 
 interface ScanPlan {
   support: EntitySupport | undefined;
   regex: PlanEntry[];
   entity: Detector[];
+  /**
+   * For a short string, the entries whose pattern can match a string that
+   * long, in plan order: `byLength[n]` is for strings of length n. Built on
+   * first use, so log values like `POST` or `pro` check almost nothing.
+   */
+  byLength: Array<PlanEntry[] | undefined>;
+  /** Finds the entries a string may match without testing each. */
+  gate: BoundsIndex;
+}
+
+/** Strings up to this length use a pre-filtered entry list. */
+const BY_LENGTH_LIMIT = 64;
+/** With more entries than this to check, the index picks the candidates. */
+const GATE_INDEX_FROM = 12;
+
+function entriesFor(plan: ScanPlan, length: number): readonly PlanEntry[] {
+  if (length > BY_LENGTH_LIMIT) return plan.regex;
+  let list = plan.byLength[length];
+  if (!list) {
+    list = plan.regex.filter((entry) => entry.bounds.minLength <= length);
+    plan.byLength[length] = list;
+  }
+  return list;
 }
 
 const scanPlans = new WeakMap<readonly Detector[], ScanPlan>();
+const bounds = new WeakMap<RegExp, RegexBounds>();
+
+function boundsOf(pattern: RegExp): RegexBounds {
+  let b = bounds.get(pattern);
+  if (!b) {
+    b = regexBounds(pattern);
+    bounds.set(pattern, b);
+  }
+  return b;
+}
 
 /**
  * Everything scanString needs per detector, worked out once per detector list
- * instead of once per string: the compiled scan pattern, the prefilter and
+ * instead of once per string: the compiled scan pattern, the prefilter, the
+ * bounds that let a string skip the pattern (regex-bounds.ts) and
  * whether entity recognition handles it. A compiled policy keeps its list, so
  * this runs once per policy.
  */
@@ -352,11 +391,15 @@ function scanPlan(dets: readonly Detector[]): ScanPlan {
   const support = entitySupport();
   const cached = scanPlans.get(dets);
   if (cached && cached.support === support) return cached;
-  const plan: ScanPlan = { support, regex: [], entity: [] };
+  const regex: PlanEntry[] = [];
+  const entity: Detector[] = [];
   for (const det of dets) {
-    if (support?.isEntityDetector(det)) plan.entity.push(det);
-    else plan.regex.push({ det, re: scanPattern(det), prefilter: prefilterOf(det) });
+    if (support?.isEntityDetector(det)) entity.push(det);
+    else {
+      regex.push({ det, re: scanPattern(det), prefilter: prefilterOf(det), bounds: boundsOf(det.pattern), index: regex.length });
+    }
   }
+  const plan: ScanPlan = { support, regex, entity, byLength: [], gate: new BoundsIndex(regex.map((e) => e.bounds)) };
   scanPlans.set(dets, plan);
   return plan;
 }
@@ -378,45 +421,59 @@ export function scanString(
   const plan = scanPlan(dets);
   const entities = plan.support;
   const entityDetectors = plan.entity.length ? plan.entity : undefined;
-  for (const { det, re, prefilter } of plan.regex) {
-    if (prefilter && !prefilter.test(subject)) continue;
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(subject)) !== null) {
-      if (m.index === re.lastIndex) re.lastIndex++;
-      const captured = det.capture === undefined ? m[0] : m[det.capture];
-      const normalizedValue = captured ?? '';
-      if (!normalizedValue) continue;
-      const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
-      if (relativeStart < 0) continue;
-      const normalizedStart = m.index + relativeStart;
-      const normalizedEnd = normalizedStart + normalizedValue.length;
-      if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
-      if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
-      if (det.validate && !det.validate(normalizedValue)) continue;
-      const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
-      const end = normalized.sourceIndex
-        ? (normalized.sourceIndex[normalizedEnd - 1] ?? (normalizedEnd - 1)) + 1
-        : normalizedEnd;
-      const value = text.slice(start, end);
-      if (allow(value) || (value !== normalizedValue && allow(normalizedValue))) continue;
-      const confidence = scoreConfidence(det, text, start, end, opts);
-      if (confidence < (opts.minConfidence ?? 0)) continue;
-      hits.push({
-        detector: det.id,
-        label: det.label,
-        why: det.why,
-        value,
-        start,
-        end,
-        risk: detectorRisk(det),
-        confidence,
-        det,
-      });
-      if (hits.length > maxFindings) {
-        throw new RedactionLimitError(`Finding count exceeds the configured limit of ${maxFindings}.`);
+  // Only the detectors that could match: entriesFor drops those whose
+  // shortest match is longer than the subject, and the scan profile (the
+  // subject's characters and character pairs, plus the index's candidates
+  // when many remain) drops those that need something the subject lacks.
+  // The profile is reused across strings, so it is handed back in `finally`.
+  const entries = entriesFor(plan, subject.length);
+  const scan = entries.length ? plan.gate.begin(subject, entries.length > GATE_INDEX_FROM) : undefined;
+  try {
+    for (let k = 0; scan && k < entries.length; k++) {
+      const { det, re, prefilter, bounds, index } = entries[k]!;
+      if (scan.marks && scan.marks[index] === 0) continue;
+      if (!mayMatch(bounds, scan)) continue;
+      if (prefilter && !prefilter.test(subject)) continue;
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(subject)) !== null) {
+        if (m.index === re.lastIndex) re.lastIndex++;
+        const captured = det.capture === undefined ? m[0] : m[det.capture];
+        const normalizedValue = captured ?? '';
+        if (!normalizedValue) continue;
+        const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
+        if (relativeStart < 0) continue;
+        const normalizedStart = m.index + relativeStart;
+        const normalizedEnd = normalizedStart + normalizedValue.length;
+        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
+        if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
+        if (det.validate && !det.validate(normalizedValue)) continue;
+        const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
+        const end = normalized.sourceIndex
+          ? (normalized.sourceIndex[normalizedEnd - 1] ?? (normalizedEnd - 1)) + 1
+          : normalizedEnd;
+        const value = text.slice(start, end);
+        if (allow(value) || (value !== normalizedValue && allow(normalizedValue))) continue;
+        const confidence = scoreConfidence(det, text, start, end, opts);
+        if (confidence < (opts.minConfidence ?? 0)) continue;
+        hits.push({
+          detector: det.id,
+          label: det.label,
+          why: det.why,
+          value,
+          start,
+          end,
+          risk: detectorRisk(det),
+          confidence,
+          det,
+        });
+        if (hits.length > maxFindings) {
+          throw new RedactionLimitError(`Finding count exceeds the configured limit of ${maxFindings}.`);
+        }
       }
     }
+  } finally {
+    if (scan) plan.gate.end(scan);
   }
 
   if (opts.semanticProvider) {

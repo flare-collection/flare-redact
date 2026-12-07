@@ -160,14 +160,30 @@ export const NON_SECRET_TOKEN_KEY_RE =
   /^[\s\S]*(?:next|page|continuation|pagination|cursor|sync|resume|max)[_. -]?token$/;
 
 /**
+ * The answer depends on the key alone, and log records repeat the same few
+ * hundred keys, so it is remembered. Bounded: past the limit the cache starts
+ * over, and long keys are not kept.
+ */
+const KEY_NAME_CACHE_SIZE = 4096;
+const KEY_NAME_CACHE_KEY_LENGTH = 128;
+const keyNameCache = new Map<string, boolean>();
+
+/**
  * Whether a key is sensitive by name (SPEC §9): its normalised form matches the
  * English rule above and is not a pagination token, or is one of the
  * multilingual keywords.
  */
 export function isSensitiveKeyName(key: string): boolean {
+  const known = keyNameCache.get(key);
+  if (known !== undefined) return known;
   const name = normalizeKeyName(key);
-  return (
+  const sensitive =
     (SENSITIVE_KEY_RE.test(name) && !NON_SECRET_TOKEN_KEY_RE.test(name)) ||
-    NORMALIZED_KEYWORDS.has(name)
-  );
+    NORMALIZED_KEYWORDS.has(name);
+  if (key.length <= KEY_NAME_CACHE_KEY_LENGTH) {
+    if (keyNameCache.size >= KEY_NAME_CACHE_SIZE) keyNameCache.clear();
+    keyNameCache.set(key, sensitive);
+  }
+  return sensitive;
 }
+
