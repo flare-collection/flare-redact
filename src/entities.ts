@@ -69,7 +69,9 @@ export const ENTITY_DETECTORS: Detector[] = [
   entityDetector('private_date', 'Personal date (recognised)', 'A birth date or another date tied to a person (admission, death, appointment).', '[REDACTED DATE]', 'high', 75),
   entityDetector('account_number', 'Account or ID number (recognised)', 'A customer, policy, passport, patient or other ID that only a nearby label identifies.', '[REDACTED ACCOUNT]'),
   entityDetector('private_handle', 'Username or handle (recognised)', 'A social handle or login name that points at one person.', '[REDACTED HANDLE]'),
-  entityDetector('private_url', 'Personal URL (recognised)', 'A profile link, or a URL whose query carries personal data.', '[REDACTED URL]'),
+  // Masked whole, so it must win over the email, token and assignments inside
+  // its query, however many of them there are (as cookie_header does).
+  entityDetector('private_url', 'Personal URL (recognised)', 'A profile link, or a URL whose query carries personal data.', '[REDACTED URL]', 'high', 1_000_000_000),
   entityDetector('secret', 'Secret in prose (recognised)', 'A password, PIN or one-time code given in a sentence rather than a key=value pair.', '[REDACTED SECRET]', 'critical'),
 ];
 
