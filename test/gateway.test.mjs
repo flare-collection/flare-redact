@@ -485,6 +485,164 @@ test('a session refuses to redact past its placeholder limit, and still restores
   );
 });
 
+test('a full session stays full: refused requests store nothing', async () => {
+  await withGateway(
+    { listen: { port: 0 }, upstream: 'http://127.0.0.1:1', sessions: { maxEntries: 1 } },
+    async (base, gateway) => {
+      const post = (path, body) => fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const { id } = await (await post('/v1/sessions', { options: {} })).json();
+      const first = await post(`/v1/sessions/${id}/redact`, { input: 'a@b.com' });
+      assert.equal(first.status, 200);
+      assert.equal((await first.json()).size, 1);
+      for (const email of ['b@c.com', 'c@d.com', 'd@e.com', 'e@f.com', 'f@g.com']) {
+        const refused = await post(`/v1/sessions/${id}/redact`, { input: `known a@b.com, new ${email}` });
+        assert.equal(refused.status, 413);
+        assert.equal((await refused.json()).code, 'ERR_SESSION_FULL');
+        assert.equal(gateway.sessions.get(id).session.size, 1, `size after ${email}`);
+      }
+      const again = await post(`/v1/sessions/${id}/redact`, { input: 'a@b.com again' });
+      assert.equal(again.status, 200, 'a value the session already holds still redacts');
+    },
+  );
+});
+
+test('a vault with maxEntries refuses past it and keeps nothing from the refused call', async () => {
+  const { VaultFullError, RedactionLimitError } = await import('../dist/index.js');
+  const vault = createVault({ maxEntries: 2, placeholderStyle: 'readable' });
+  assert.equal(vault.redact('a@b.com'), '[EMAIL_1]');
+  assert.throws(() => vault.redact(['c@d.com', 'e@f.com']), (error) => error instanceof VaultFullError && error instanceof RedactionLimitError);
+  assert.equal(vault.size, 1);
+  assert.equal(vault.redact('c@d.com'), '[EMAIL_2]', 'the counter was rolled back too');
+  assert.throws(() => createVault({ maxEntries: 0 }), RangeError);
+  assert.throws(() => createVault({ maxEntries: 1.5 }), RangeError);
+});
+
+test('bad client options are a 400 that says what is wrong, never a 500 or a silent mask', async () => {
+  await withGateway({ listen: { port: 0 }, upstream: 'http://127.0.0.1:1' }, async (base) => {
+    const send = async (options) => {
+      const response = await fetch(`${base}/v1/redact`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ input: 'ada@example.com', options }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    for (const [options, pattern] of [
+      [{ mode: 'garbage' }, /mode must be one of/],
+      [{ mode: 'hash' }, /needs a transformSecret/],
+      [{ paths: ['bad..path'] }, /Invalid redaction path/],
+      [{ paths: 'user.email' }, /paths must be an array/],
+      [{ limits: { maxInputLength: -1 } }, /positive whole number/],
+      [{ limits: { maxInputLength: '10' } }, /positive whole number/],
+      [{ limits: { everything: 1 } }, /not a known limit/],
+      [{ mask: 7 }, /mask must be a string/],
+    ]) {
+      const { status, body } = await send(options);
+      assert.equal(status, 400, JSON.stringify(options));
+      assert.equal(body.code, 'ERR_BAD_OPTIONS');
+      assert.match(body.message, pattern);
+    }
+    assert.equal((await send({ mode: 'label' })).body.output, '[REDACTED:email]');
+    const tooLong = await send({ limits: { maxInputLength: 3 } });
+    assert.equal(tooLong.status, 413);
+    assert.equal(tooLong.body.code, 'ERR_REDACTION_LIMIT');
+  });
+});
+
+test('a keyed mode works for clients when the gateway holds the key', async () => {
+  await withGateway(
+    { listen: { port: 0 }, upstream: 'http://127.0.0.1:1', policy: { transformSecret: 'gateway-key' } },
+    async (base) => {
+      const response = await fetch(`${base}/v1/redact`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ input: 'ada@example.com', options: { mode: 'hash' } }),
+      });
+      assert.equal(response.status, 200);
+      assert.match((await response.json()).output, /^email_[0-9a-f]{32}$/);
+    },
+  );
+});
+
+test('the gateway policy is checked at startup, routes merged with the global layer', () => {
+  assert.throws(() => resolveConfig({ policy: { mode: 'garbage' } }), /policy: mode must be one of/);
+  assert.throws(() => resolveConfig({ policy: { mode: 'hash' } }), /needs a transformSecret/);
+  assert.throws(
+    () => resolveConfig({ routes: [{ prefix: '/a', upstream: 'http://127.0.0.1:1', policy: { mode: 'pseudonym' } }] }),
+    /route "\/a" policy: mode "pseudonym" needs a transformSecret/,
+  );
+  resolveConfig({
+    policy: { transformSecret: 'k' },
+    routes: [{ prefix: '/a', upstream: 'http://127.0.0.1:1', policy: { mode: 'pseudonym' } }],
+  });
+  assert.equal(resolveConfig(configFromEnv({ FLARE_REDACT_MODE: 'hash', FLARE_REDACT_SECRET: 'k' })).policy.mode, 'hash');
+});
+
+test('the bearer scheme is case-insensitive', async () => {
+  await withGateway({ listen: { port: 0 }, upstream: 'http://127.0.0.1:1', token: 's3cret' }, async (base) => {
+    for (const authorization of ['bearer s3cret', 'BEARER s3cret', 'Bearer  s3cret']) {
+      const response = await fetch(`${base}/v1/redact`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization },
+        body: JSON.stringify({ input: 'x' }),
+      });
+      assert.equal(response.status, 200, authorization);
+    }
+    const wrong = await fetch(`${base}/v1/redact`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Basic s3cret' },
+      body: JSON.stringify({ input: 'x' }),
+    });
+    assert.equal(wrong.status, 401);
+  });
+});
+
+test('a malformed session or flow id is a 400', async () => {
+  await withGateway({ listen: { port: 0 }, upstream: 'http://127.0.0.1:1', agentFlow: { enabled: true } }, async (base) => {
+    const session = await fetch(`${base}/v1/sessions/%E0%A4%A/redact`, { method: 'POST', body: '{}' });
+    assert.equal(session.status, 400);
+    assert.equal((await session.json()).code, 'ERR_BAD_SESSION_ID');
+    const flow = await fetch(`${base}/v1/flows/%E0%A4%A`, { method: 'DELETE' });
+    assert.equal(flow.status, 400);
+    assert.equal((await flow.json()).code, 'ERR_BAD_FLOW_ID');
+  });
+});
+
+test('a streamed event past the limit ends the stream with an SSE error event', async () => {
+  const upstream = await startUpstream(async (req, res) => {
+    for await (const _ of req);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: {"ok":1}\n\n');
+    res.write('data: ' + 'x'.repeat(4096));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    res.end('\n\n');
+  });
+  try {
+    await withGateway(
+      { listen: { port: 0 }, upstream: upstream.origin, policy: { terms: ['zebra'] }, limits: { maxResponseBytes: 1024 } },
+      async (base) => {
+        const response = await fetch(`${base}/v1/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(chat('zebra')),
+        });
+        assert.equal(response.status, 200);
+        const parsed = events(await response.text());
+        assert.equal(parsed[0].data, '{"ok":1}');
+        const last = parsed.at(-1);
+        assert.equal(last.name, 'error');
+        assert.equal(last.json.code, 'ERR_RESPONSE_TOO_LARGE');
+      },
+    );
+  } finally {
+    await upstream.close();
+  }
+});
+
 test('sessions and limits must be whole positive numbers', () => {
   for (const bad of ['30000', -1, 0, 0.5, Number.NaN, true, 1e400]) {
     assert.throws(() => resolveConfig({ sessions: { ttlMs: bad } }), GatewayConfigError, `ttlMs ${bad}`);

@@ -34,6 +34,7 @@ export { pseudonymize, surrogate, fpe } from './transforms.js';
 export { hmacFingerprint } from './crypto.js';
 export {
   createVault,
+  VaultFullError,
   restore,
   buildRestore,
   buildStreamRestore,

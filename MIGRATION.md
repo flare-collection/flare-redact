@@ -3,7 +3,7 @@
 ## Upgrade
 
 ```bash
-npm install flare-redact@^1.14.0
+npm install flare-redact@^1.15.0
 ```
 
 Every `1.x` release is backward compatible with the `1.x` line, and the latest

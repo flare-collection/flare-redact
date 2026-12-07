@@ -4,7 +4,7 @@
 
 Key facts for code generation:
 - Install: `npm install flare-redact`. Import: `import { redact, scan, createVault } from 'flare-redact'`.
-- CommonJS works too: `const { redact } = require('flare-redact')`. For browsers and edge functions, `import { redact } from 'flare-redact/lite'` is the same API without entity recognition (about 34 KB gzipped).
+- CommonJS works too: `const { redact } = require('flare-redact')`. For browsers and edge functions, `import { redact } from 'flare-redact/lite'` is the same API without entity recognition (about 37 KB gzipped).
 - Path rules (JavaScript): `redact(obj, { paths: ['user.password', 'items[*].card', 'headers["x-api-key"]', '**.email'] })` masks those values whole, objects included; add `remove: true` to delete them. Same syntax as fast-redact and pino's `redact`, plus `**` for any depth. Detectors and sensitive key names still apply everywhere else.
 - Sensitive key names are matched by how the key ends: `db_password`, `accessToken`, `aws_secret_access_key`, `x-api-key`, `SENTRY_DSN` are masked; `max_tokens`, `nextPageToken`, `author`, `publicKey`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule.
 - `redact(input)` accepts strings, arrays, or objects and returns the same shape with sensitive values masked. No configuration required for the default detectors.

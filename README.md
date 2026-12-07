@@ -15,7 +15,7 @@
   <a href="https://github.com/flare-collection/flare-redact/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/npm/types/flare-redact.svg" alt="TypeScript">
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies">
-  <img src="https://img.shields.io/badge/detectors-155-4f46e5" alt="155 detectors">
+  <img src="https://img.shields.io/badge/detectors-156-4f46e5" alt="156 detectors">
   <img src="https://img.shields.io/badge/languages-24-4f46e5" alt="24 languages">
 </p>
 
@@ -49,7 +49,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
 
 ## Highlights
 
-- 🔍 **Reads content, not field names.** 155 detectors for API keys, tokens, JWTs,
+- 🔍 **Reads content, not field names.** 156 detectors for API keys, tokens, JWTs,
   private keys, cards, IBANs, emails and national IDs, checksum-validated
   wherever a checksum exists.
 - ⚡ **No code change needed.** `node --import flare-redact/register app.js`
@@ -67,7 +67,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
   value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
 - 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 34 KB gzipped `flare-redact/lite` for the browser.
+  `import` or `require`, and a 37 KB gzipped `flare-redact/lite` for the browser.
 - 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
   spec and pass the same conformance suite.
 

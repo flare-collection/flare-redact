@@ -1,6 +1,6 @@
 {
   "name": "flare-redact",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "Keep secrets and PII out of logs, Sentry, LLM prompts and commits. Reads values, not field names. Zero dependencies.",
   "type": "module",
   "sideEffects": [
@@ -270,6 +270,7 @@
     "spec/detectors.json",
     "spec/detectors.schema.json",
     "README.md",
+    "CHANGELOG.md",
     "MIGRATION.md",
     "SECURITY.md",
     "LICENSE"

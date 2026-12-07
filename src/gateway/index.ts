@@ -20,6 +20,7 @@ export {
   matchRoute,
   upstreamUrl,
   GatewayConfigError,
+  policyProblem,
   DEFAULT_PORT,
   RESERVED_PREFIXES,
   type GatewayConfig,
@@ -49,7 +50,7 @@ export {
   type BodyRedactionOptions,
   type BodyRedactionResult,
 } from './body.js';
-export { sseRestorer, requestsJsonOutput, type SseRestorer, type SseRestoreOptions } from './sse.js';
+export { sseRestorer, requestsJsonOutput, SseEventTooLargeError, type SseRestorer, type SseRestoreOptions } from './sse.js';
 
 export {
   SessionStore,

@@ -325,3 +325,33 @@ test('wrapConsole calls a user toString that %s would call after redaction', () 
   assert.deepEqual(seen[0], ['%d%% %s and %o', 5, 'token ghp_***', plain]);
   assert.equal(typeof seen[1][1], 'object'); // only a %s argument is turned into text
 });
+
+test('an Authorization header with an ApiKey or Token scheme is masked, the scheme kept', () => {
+  assert.equal(redact('authorization: ApiKey abcdef123456'), 'authorization: ApiKey ***');
+  assert.equal(redact('Authorization: Token abcdef123456'), 'Authorization: Token ***');
+  assert.equal(redact('Proxy-Authorization: SSWS 00aBcDeFgH'), 'Proxy-Authorization: SSWS ***');
+  assert.equal(redact('{"Authorization": "Api-Key k_9f8e7d6c5b4a"}'), '{"Authorization": "Api-Key ***"}');
+  assert.equal(redact('Authorization: Token based auth is optional'), 'Authorization: Token based auth is optional');
+});
+
+test('prose about the Bearer and Basic schemes is not a credential', () => {
+  for (const text of [
+    'Bearer authentication is used here',
+    'BEARER CREDENTIALS are rotated',
+    'Basic credentials are required',
+    'Basic Authentication or Basic SETTINGS',
+  ]) assert.equal(redact(text), text);
+  assert.equal(redact('Bearer abcdefghijkl'), 'Bearer ***');
+  assert.equal(redact('Authorization: Basic dXNlcjpwYXNz'), 'Authorization: Basic ***');
+});
+
+test('assignments: literals are left, short quoted values masked, & ends an unquoted value', () => {
+  assert.equal(redact('password: null, token: undefined, secret=true, api_key: "None"'), 'password: null, token: undefined, secret=true, api_key: "None"');
+  assert.equal(redact('password: nullable1'), 'password: ***');
+  assert.equal(redact('password: "abc"'), 'password: "***"');
+  assert.equal(redact("password: 'ab'"), "password: '***'");
+  assert.equal(redact('password: ""'), 'password: ""');
+  assert.equal(redact('pwd=abc'), 'pwd=abc', 'an unquoted value still needs four characters');
+  assert.equal(redact('?session_id=abcdef123456&x=1'), '?session_id=***&x=1');
+  assert.equal(redact('password=p&ssw0rd'), 'password=***', 'a short run before & is a value with an & in it');
+});
