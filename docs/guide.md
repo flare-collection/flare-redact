@@ -63,7 +63,7 @@ import { redact } from 'flare-redact/lite';     // browsers and edge functions
 ```
 
 `flare-redact/lite` is the same API without [free-text entity
-recognition](#free-text-pii-without-a-model), about 34 KB gzipped instead of 63 KB.
+recognition](#free-text-pii-without-a-model), about 37 KB gzipped instead of 67 KB.
 Every secret detector and the pattern detectors for emails, cards, phones and IDs
 are in it; `entities: true` throws `ERR_ENTITIES_UNAVAILABLE` there, and the `llm`
 and `gdpr` presets run without entities.
@@ -92,8 +92,9 @@ node --import flare-redact/register app.js
 NODE_OPTIONS="--import flare-redact/register" FLARE_REDACT_PRESET=logs npm start
 ```
 
-Every `console.log`, `info`, `warn`, `error` and `debug` call is redacted before
-it is written, so you can turn redaction on in a Dockerfile or a deploy setting
+Every console method that prints data (`log`, `info`, `warn`, `error`, `debug`,
+`trace`, `dir`, `table`, `assert`, `group` and the rest) is redacted before it is
+written, so you can turn redaction on in a Dockerfile or a deploy setting
 without opening the code. `FLARE_REDACT_PRESET` picks a [preset](#presets); an
 unknown name stops the process at startup rather than leaving the logs
 unredacted. Loggers that write to stdout themselves (pino, winston) have their
@@ -139,8 +140,9 @@ function SupportTicket({ text }) {
 }
 ```
 
-Only the Node-specific entry points (`flare-redact` CLI, `/stream`, `/pino`,
-`/winston`) need Node. One honest caveat: client-side redaction protects what
+Only the Node-specific entry points need Node: the `flare-redact` CLI, `/stream`,
+`/pino`, `/winston`, `/recording` (it reads `node:buffer`), `/register` (it reads
+`process`) and `/gateway`. One honest caveat: client-side redaction protects what
 you *forward* (analytics, logs, LLM calls); it is not a substitute for
 server-side redaction, since the original value already reached the browser.
 
@@ -201,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.14.0#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.15.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.14.0" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.15.0" }
 ```
 
 ```python
@@ -1416,7 +1418,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.14.0
+    rev: v1.15.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1481,7 +1483,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.14.0 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.15.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1563,7 +1565,9 @@ On by default:
 | `jwt` | JSON Web Tokens |
 | `bearer_token` | `Authorization: Bearer …` |
 | `basic_auth` | `Authorization: Basic …` |
+| `authorization_scheme` | `Authorization: ApiKey …`, `Token …`, `SSWS …` and other key schemes |
 | `url_credentials` | passwords inside connection strings |
+| `cookie_header` | `Cookie:` and `Set-Cookie:` values, masked whole |
 | `generic_assignment` | `password=`, `api_key: …`, `secret=…` (any language) |
 | `email` | email addresses |
 | `obfuscated_email` | bracket-obfuscated emails such as `name [at] host [dot] tld` |
@@ -1626,8 +1630,9 @@ Neither does this, but the word-based checks do, so words like *password*,
 | 🇮🇩 Indonesian `kata sandi` | 🇹🇭 Thai `รหัสผ่าน` | 🇬🇷 Greek `κωδικός` |
 | 🇮🇱 Hebrew `סיסמה` | 🇦🇿 Azerbaijani `şifrə` | 🇷🇴 Romanian `parolă` |
 
-National IDs are opt-in and **checksum-validated**, so a random run of digits is
-never mistaken for one. Enable a whole group or a single country by tag:
+National IDs are opt-in and **validated by their checksum or, where none exists,
+their allocation rules** (the UK NINO), so a random run of digits is never
+mistaken for one. Enable a whole group or a single country by tag:
 
 ```js
 redact(text, { enable: ['pii'] });        // every national ID below

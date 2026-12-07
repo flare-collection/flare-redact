@@ -30,6 +30,18 @@ export interface SseRestoreOptions {
   maxEventChars?: number;
 }
 
+/**
+ * A streamed event grew past `maxEventChars` before it ended. `emitted` holds
+ * the restored events that completed in the same push, so a caller can still
+ * send them before it ends the stream.
+ */
+export class SseEventTooLargeError extends RangeError {
+  constructor(readonly maxEventChars: number, readonly emitted: string) {
+    super(`a streamed event is longer than ${maxEventChars} characters`);
+    this.name = 'SseEventTooLargeError';
+  }
+}
+
 export interface SseRestorer {
   push(chunk: string): string;
   flush(): string;
@@ -249,7 +261,7 @@ export function sseRestorer(vault: Vault, options: SseRestoreOptions = {}): SseR
         buffer = buffer.slice(end);
       }
       if (buffer.length > maxEventChars) {
-        throw new RangeError(`a streamed event is longer than ${maxEventChars} characters`);
+        throw new SseEventTooLargeError(maxEventChars, out);
       }
       return out;
     },

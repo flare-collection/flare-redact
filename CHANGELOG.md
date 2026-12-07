@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.15.0 (2026-12-08)
+
+A second outside audit of 1.14.0 found one real gap in the gateway and a set
+of smaller edge cases. All of them are fixed.
+
+### Fixed: the gateway
+
+- **A full session stays full.** `sessions.maxEntries` was checked after the
+  request had been redacted, so a refused request (413) still added its values
+  to the session's vault, and repeated requests grew it without bound. The
+  vault now refuses before it stores anything: a request that would pass the
+  limit adds none of its values. `createVault` and `createSession` take the
+  same `maxEntries` option and throw a `VaultFullError` (a
+  `RedactionLimitError`), and a `redact()` call that fails part way leaves the
+  vault as it was.
+- **Bad client options are a 400.** An unknown `mode` was quietly treated as
+  `mask`, and `mode: "hash"` with no key on the gateway, a path that does not
+  parse or a negative limit failed as a 500. The gateway now answers
+  `400 ERR_BAD_OPTIONS` with what is wrong, and checks its own `policy` (and
+  each route's, merged with it) the same way at startup. A string over
+  `limits.maxInputLength` is a `413 ERR_REDACTION_LIMIT`, not a 500.
+- **`bearer` works as well as `Bearer`.** The auth scheme is case-insensitive.
+- **A malformed id is a 400.** `/v1/sessions/%E0%A4%A` gave a 500; it is now
+  `400 ERR_BAD_SESSION_ID` (`ERR_BAD_FLOW_ID` for flows).
+- **A streamed event that is too large says so.** Past `limits.maxResponseBytes`
+  the stream used to stop with no reason. It now ends with an SSE
+  `event: error` whose data has `code: "ERR_RESPONSE_TOO_LARGE"`, after the
+  events that had completed.
+
+### Fixed: detectors (all six engines)
+
+- **`Authorization: ApiKey ...` and `Token ...`.** A new `authorization_scheme`
+  detector masks the credential after the ApiKey, Api-Key, Key, Token, SSWS,
+  SharedKey, Splunk and GenieKey schemes, keeping the scheme.
+- **Prose about Bearer and Basic.** `Bearer authentication is used here` and
+  `Basic credentials are required` are no longer masked.
+- **`password: null`.** A literal `null`, `nil`, `none`, `true`, `false` or
+  `undefined` after a sensitive name is left as it is.
+- **Short quoted values.** `password: "abc"` was left because a value needed
+  four characters. A quoted value of any length is masked now; an unquoted one
+  still needs four.
+- **Query strings.** `?session_id=...&page=2` masked the whole rest of the
+  query. An unquoted value now ends at `&`; a run of one to three characters
+  before an `&` is taken as a value with an `&` in it and runs on.
+
+### Fixed: JavaScript
+
+- **`URLSearchParams`** values are decoded before they are scanned
+  (`email=a%40b.com`), sensitive names are masked by name, and the order of
+  repeated names is kept. `scan` reports each name as its own path.
+- **A symbol, a RegExp or a function under a sensitive key** is masked like the
+  text it prints as (`Symbol(secret)`, `/secret/`, the function source).
+- **`wrapFetch`** with a `/g` host pattern matched only every other request; it
+  now matches every time. `URLSearchParams` and `FormData` bodies are redacted
+  too; a Blob or stream body is sent as it is, as the docs now say.
+
+### Docs
+
+- Bundle sizes are the real ones: about 37 KB gzipped for `flare-redact/lite`,
+  67 KB for the full build.
+- The browser section lists every Node-only entry point (`/recording`,
+  `/register` and `/gateway` were missing), the national ID sentence says the
+  UK NINO is checked by allocation rules (there is no checksum), and
+  `cookie_header` and `authorization_scheme` are in the detector tables.
+- CONTRIBUTING describes the source layout as it is, and the npm package ships
+  `CHANGELOG.md`.
+
 ## 1.14.0 (2026-12-04)
 
 ### Fixed: secrets that came out in part or in clear

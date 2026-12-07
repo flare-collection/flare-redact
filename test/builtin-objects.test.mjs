@@ -144,3 +144,25 @@ test('scan honours the allowlist for a value a path rule matches, as redact does
   assert.deepEqual(compilePolicy(opts).scan(input), []);
   assert.deepEqual(scan(input, { paths: ['note'] }).map((f) => f.detector), ['sensitive_path']);
 });
+
+test('URLSearchParams values are decoded before they are scanned, and keep their order', () => {
+  const params = new URLSearchParams('email=a%40b.com&q=hi&password=hunter22&q=two');
+  const out = redact(params);
+  assert.ok(out instanceof URLSearchParams);
+  assert.equal(out.toString(), 'email=a***%40***&q=hi&password=***&q=two');
+  assert.equal(params.get('email'), 'a@b.com', 'the original is not touched');
+  assert.deepEqual(scan(params).map((f) => [f.detector, f.path]), [['email', 'email'], ['sensitive_key', 'password']]);
+});
+
+test('a symbol, a RegExp or a function under a sensitive key is masked like the text it prints', async () => {
+  const fn = function token() { return 'secret'; };
+  const input = { password: Symbol('hunter22'), token: /hunter22/g, apiKey: fn, other: fn, sym: Symbol('x') };
+  const out = redact(input);
+  assert.equal(out.password, '***');
+  assert.equal(out.token, '***');
+  assert.equal(out.apiKey, '***');
+  assert.equal(out.other, fn, 'a function under a plain key is kept');
+  assert.equal(out.sym, input.sym);
+  assert.equal((await redactAsync(input)).password, '***');
+  assert.deepEqual(scan(input).map((f) => f.path), ['password', 'token', 'apiKey']);
+});

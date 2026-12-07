@@ -47,3 +47,24 @@ test('with no hosts configured, nothing is redacted', async () => {
   await fetch('https://anywhere.com', { method: 'POST', body });
   assert.equal(calls[0].init.body, body);
 });
+
+test('a /g host pattern matches on every call, not every other one', async () => {
+  const { fetchImpl, calls } = capture();
+  const fetch = wrapFetch(fetchImpl, { hosts: [/segment/g] });
+  for (let i = 0; i < 3; i++) await fetch('https://api.segment.io/t', { method: 'POST', body: 'mail bob@x.io' });
+  assert.deepEqual(calls.map((call) => call.init.body), ['mail b***@***', 'mail b***@***', 'mail b***@***']);
+});
+
+test('URLSearchParams and FormData bodies are redacted too; a Blob is sent as it is', async () => {
+  const { fetchImpl, calls } = capture();
+  const fetch = wrapFetch(fetchImpl, { hosts: ['api.segment.io'] });
+  await fetch('https://api.segment.io/t', { method: 'POST', body: new URLSearchParams('email=bob%40x.io&page=2') });
+  const form = new FormData();
+  form.append('password', 'hunter22');
+  await fetch('https://api.segment.io/t', { method: 'POST', body: form });
+  const blob = new Blob(['bob@x.io']);
+  await fetch('https://api.segment.io/t', { method: 'POST', body: blob });
+  assert.equal(calls[0].init.body.toString(), 'email=b***%40***&page=2');
+  assert.equal(calls[1].init.body.get('password'), '***');
+  assert.equal(calls[2].init.body, blob);
+});

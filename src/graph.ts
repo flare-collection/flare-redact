@@ -32,6 +32,11 @@ export function numberText(value: number | bigint): string {
   return String(value);
 }
 
+/** The text a symbol or a function prints as: `Symbol(desc)`, or its source. */
+export function printedText(value: symbol | Function): string {
+  return typeof value === 'symbol' ? value.toString() : Function.prototype.toString.call(value);
+}
+
 /** The text sensitive binary data stands for: its bytes in lowercase hex. */
 export function bytesText(value: ArrayBuffer | ArrayBufferView): string {
   const bytes = value instanceof ArrayBuffer
@@ -62,6 +67,7 @@ const OPAQUE: readonly Constructor[] = [
 
 const HEADERS = globalClass('Headers');
 const FORM_DATA = globalClass('FormData');
+const SEARCH_PARAMS = globalClass('URLSearchParams');
 const REQUEST = globalClass('Request');
 const RESPONSE = globalClass('Response');
 
@@ -91,6 +97,8 @@ export function isAtomicObject(value: object): boolean {
 export function slotView(value: object): Record<string, unknown> | undefined {
   if (HEADERS && value instanceof HEADERS) return entriesView(value as unknown as Iterable<[string, unknown]>);
   if (FORM_DATA && value instanceof FORM_DATA) return entriesView(value as unknown as Iterable<[string, unknown]>);
+  // Decoded, so `email=a%40b.com` is scanned as the address it is.
+  if (SEARCH_PARAMS && value instanceof SEARCH_PARAMS) return entriesView(value as unknown as Iterable<[string, unknown]>);
   if (REQUEST && value instanceof REQUEST) {
     const request = value as unknown as Request;
     return { method: request.method, url: request.url, headers: request.headers };
@@ -119,12 +127,25 @@ function entriesView(entries: Iterable<[string, unknown]>): Record<string, unkno
  */
 export function fromSlotView(original: object, masked: unknown): unknown {
   if (!masked || typeof masked !== 'object') return masked;
-  const Rebuild = HEADERS && original instanceof HEADERS ? HEADERS : FORM_DATA && original instanceof FORM_DATA ? FORM_DATA : undefined;
+  const Rebuild = HEADERS && original instanceof HEADERS
+    ? HEADERS
+    : FORM_DATA && original instanceof FORM_DATA
+      ? FORM_DATA
+      : SEARCH_PARAMS && original instanceof SEARCH_PARAMS
+        ? SEARCH_PARAMS
+        : undefined;
   if (!Rebuild) return masked;
   try {
     const out = new (Rebuild as unknown as new () => { append(name: string, value: unknown): void })();
-    for (const [name, entry] of Object.entries(masked)) {
-      for (const one of Array.isArray(entry) ? entry : [entry]) out.append(name, one);
+    // Walk the original's entries, so repeated names keep their order
+    // (`q=1&a=2&q=3` stays in that order), taking each value from the view.
+    const used = new Map<string, number>();
+    const view = masked as Record<string, unknown>;
+    for (const [name] of original as unknown as Iterable<[string, unknown]>) {
+      const entry = view[name];
+      const at = used.get(name) ?? 0;
+      used.set(name, at + 1);
+      out.append(name, Array.isArray(entry) ? entry[at] : entry);
     }
     return out;
   } catch {
@@ -192,11 +213,22 @@ export function mapGraph(
     if (hot && (typeof value === 'number' || typeof value === 'bigint')) {
       return rule?.replace(numberText(value)) ?? value;
     }
+    // A symbol or a function prints its description or its source, so under a
+    // sensitive key it is masked like the text it prints as.
+    if (hot && (typeof value === 'symbol' || typeof value === 'function')) {
+      return rule?.replace(printedText(value)) ?? value;
+    }
     if (!value || typeof value !== 'object') return value;
     if (value instanceof PathHit) return value.value;
     const cache = hot ? seenHot : seen;
     const cached = cache.get(value);
     if (cached !== undefined) return cached;
+
+    if (hot && value instanceof RegExp) {
+      const out = rule?.replace(String(value)) ?? value;
+      cache.set(value, out);
+      return out;
+    }
 
     if (hot && (value instanceof ArrayBuffer || ArrayBuffer.isView(value))) {
       const out = rule?.replace(bytesText(value)) ?? value;
@@ -222,13 +254,9 @@ export function mapGraph(
       return out;
     }
 
-    if (value instanceof URL || value instanceof URLSearchParams) {
+    if (value instanceof URL) {
       // A masked URL is no longer a URL, so a sensitive one becomes its masked text.
-      const out = hot
-        ? hotText(value.toString())
-        : value instanceof URL
-          ? new URL(mapString(value.toString()))
-          : new URLSearchParams(mapString(value.toString()));
+      const out = hot ? hotText(value.toString()) : new URL(mapString(value.toString()));
       cache.set(value, out);
       return out;
     }

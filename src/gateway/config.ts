@@ -11,6 +11,7 @@
 import { createAgentFlow, type AgentFlowLimits, type AgentFlowSinkPolicy } from '../agent.js';
 import type { RedactOptions } from '../index.js';
 import { presetTags } from '../engine.js';
+import { compilePaths } from '../paths.js';
 
 export interface ListenConfig {
   host: string;
@@ -224,6 +225,54 @@ function boundedInteger(value: unknown, where: string, max = Number.MAX_SAFE_INT
   return value;
 }
 
+const MODES = new Set(['mask', 'label', 'hash', 'pseudonym', 'surrogate', 'fpe']);
+const KEYED_MODES = new Set(['hash', 'pseudonym', 'surrogate', 'fpe']);
+const LIMIT_FIELDS = new Set(['maxInputLength', 'maxFindings']);
+
+/**
+ * What is wrong with a policy, or undefined when nothing is. The gateway runs
+ * this on its own policy at startup and on every policy a client sends, so an
+ * unknown mode, a keyed mode with no key, a path that does not parse or a limit
+ * that is not a positive whole number is refused up front, instead of quietly
+ * falling back to masking or failing later as an internal error.
+ */
+export function policyProblem(policy: RedactOptions): string | undefined {
+  try {
+    presetTags(policy.preset);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  const { mode, mask, paths, limits } = policy as Record<string, unknown>;
+  if (mode !== undefined && (typeof mode !== 'string' || !MODES.has(mode))) {
+    return `mode must be one of ${[...MODES].join(', ')}, received ${JSON.stringify(mode)}`;
+  }
+  if (typeof mode === 'string' && KEYED_MODES.has(mode) && mask === undefined
+    && !policy.transformSecret && !policy.hashSalt) {
+    return `mode "${mode}" needs a transformSecret, and none is configured on the gateway`;
+  }
+  if (mask !== undefined && typeof mask !== 'string' && typeof mask !== 'function') {
+    return 'mask must be a string';
+  }
+  if (paths !== undefined) {
+    if (!Array.isArray(paths)) return 'paths must be an array of path strings';
+    try {
+      compilePaths(paths as string[]);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
+  if (limits !== undefined) {
+    if (typeof limits !== 'object' || limits === null || Array.isArray(limits)) return 'limits must be an object';
+    for (const [name, value] of Object.entries(limits)) {
+      if (!LIMIT_FIELDS.has(name)) return `limits.${name} is not a known limit`;
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+        return `limits.${name} must be a positive whole number, received ${JSON.stringify(value)}`;
+      }
+    }
+  }
+  return undefined;
+}
+
 function csv(value: string | undefined): string[] | undefined {
   if (!value) return undefined;
   const items = value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -302,12 +351,15 @@ export function resolveConfig(...layers: Array<RawConfig | undefined>): GatewayC
       ? [{ prefix: '/', upstream: raw.upstream }]
       : [];
   const routes = rawRoutes.map(normaliseRoute);
-  for (const policy of [raw.policy, ...rawRoutes.map((route) => route.policy)]) {
-    try {
-      presetTags(policy?.preset);
-    } catch (error) {
-      throw new GatewayConfigError((error as Error).message);
-    }
+  // A route's policy is layered over the gateway-wide one, so check each route
+  // with the layers merged: a route may pick `hash` and rely on the global key.
+  const policies: Array<[string, RedactOptions]> = [['policy', raw.policy ?? {}]];
+  for (const route of rawRoutes) {
+    if (route.policy) policies.push([`route ${JSON.stringify(route.prefix)} policy`, { ...raw.policy, ...route.policy }]);
+  }
+  for (const [where, policy] of policies) {
+    const problem = policyProblem(policy);
+    if (problem) throw new GatewayConfigError(`${where}: ${problem}`);
   }
 
   const seen = new Set<string>();

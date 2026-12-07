@@ -25,7 +25,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { AgentFlowBlockedError, createAgentFlow } from '../agent.js';
-import { presetTags } from '../engine.js';
+import { presetTags, RedactionLimitError } from '../engine.js';
+import { VaultFullError } from '../vault.js';
 import {
   compilePolicy,
   createVault,
@@ -36,6 +37,7 @@ import {
 } from '../index.js';
 import {
   matchRoute,
+  policyProblem,
   upstreamUrl,
   type GatewayConfig,
   type RouteConfig,
@@ -48,7 +50,7 @@ import {
   streamRestorer,
   type ParsedPath,
 } from './body.js';
-import { requestsJsonOutput, sseRestorer } from './sse.js';
+import { requestsJsonOutput, SseEventTooLargeError, sseRestorer } from './sse.js';
 import { AgentFlowStore, createLogger, Metrics, SessionStore, type Logger } from './runtime.js';
 
 const PACKAGE_VERSION: string = (() => {
@@ -134,6 +136,15 @@ function isControlPath(pathname: string): boolean {
   return CONTROL_PATHS.has(pathname)
     || pathname.startsWith('/v1/sessions/')
     || pathname.startsWith('/v1/flows/');
+}
+
+/** A session or flow id from the URL; malformed percent escapes are a 400. */
+function decodeId(raw: string, code: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new HttpError(400, code, 'the id in the path is not valid percent-encoding');
+  }
 }
 
 /** Layer policies, later layers winning field by field. */
@@ -307,7 +318,9 @@ export function createGateway(config: GatewayConfig): Gateway {
   const requireAuth = (req: IncomingMessage): void => {
     if (!config.token) return;
     const header = req.headers.authorization;
-    const presented = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : '';
+    // The auth scheme is case-insensitive (RFC 9110), so `bearer` works too.
+    const scheme = typeof header === 'string' ? /^bearer[ \t]+/i.exec(header) : null;
+    const presented = scheme ? header!.slice(scheme[0].length) : '';
     if (!presented || !tokenMatches(config.token, presented)) {
       throw new HttpError(401, 'ERR_UNAUTHORIZED', 'a valid bearer token is required');
     }
@@ -359,7 +372,10 @@ export function createGateway(config: GatewayConfig): Gateway {
     // cannot widen what the operator decided to protect.
     const clientPolicy = async (): Promise<{ payload: Record<string, unknown>; options: RedactOptions }> => {
       const payload = await parseJsonBody(req);
-      return { payload, options: layerPolicies(sanitiseClientOptions(payload.options), config.policy) };
+      const options = layerPolicies(sanitiseClientOptions(payload.options), config.policy);
+      const problem = policyProblem(options);
+      if (problem) throw new HttpError(400, 'ERR_BAD_OPTIONS', problem);
+      return { payload, options };
     };
 
     if (pathname === '/v1/detectors' && req.method === 'GET') {
@@ -405,14 +421,14 @@ export function createGateway(config: GatewayConfig): Gateway {
 
     if (pathname === '/v1/sessions' && req.method === 'POST') {
       const { options } = await clientPolicy();
-      const record = sessions.create(options);
+      const record = sessions.create({ ...options, maxEntries: config.sessions.maxEntries });
       sendJson(res, 201, { id: record.id, expiresAt: new Date(record.expiresAt).toISOString() });
       return;
     }
 
     const sessionRoute = SESSION_PATH.exec(pathname);
     if (sessionRoute) {
-      const id = decodeURIComponent(sessionRoute[1]!);
+      const id = decodeId(sessionRoute[1]!, 'ERR_BAD_SESSION_ID');
       const action = sessionRoute[2];
       if (!action && req.method === 'DELETE') {
         const removed = sessions.delete(id);
@@ -424,17 +440,24 @@ export function createGateway(config: GatewayConfig): Gateway {
       if (!record) throw new HttpError(404, 'ERR_NO_SESSION', 'unknown or expired session');
       if (req.method !== 'POST') throw new HttpError(405, 'ERR_METHOD', 'use POST');
       const payload = await parseJsonBody(req);
-      const output = action === 'restore'
-        ? record.session.restore(payload.input)
-        : record.session.redact(payload.input);
-      // A session past its placeholder limit refuses to redact more, so one
-      // client cannot grow the vault without bound. Restoring still works.
-      if (action !== 'restore' && record.session.size > config.sessions.maxEntries) {
-        throw new HttpError(
-          413,
-          'ERR_SESSION_FULL',
-          `session holds more than ${config.sessions.maxEntries} placeholders; start a new session`,
-        );
+      let output: unknown;
+      if (action === 'restore') output = record.session.restore(payload.input);
+      else {
+        // The session's vault refuses a request that would take it past
+        // sessions.maxEntries and stores none of that request's values, so a
+        // client cannot grow it without bound. Restoring still works.
+        try {
+          output = record.session.redact(payload.input);
+        } catch (error) {
+          if (error instanceof VaultFullError) {
+            throw new HttpError(
+              413,
+              'ERR_SESSION_FULL',
+              `this request would take the session past ${config.sessions.maxEntries} placeholders; start a new session`,
+            );
+          }
+          throw error;
+        }
       }
       sendJson(res, 200, { output, size: record.session.size });
       return;
@@ -456,7 +479,7 @@ export function createGateway(config: GatewayConfig): Gateway {
     const flowRoute = FLOW_PATH.exec(pathname);
     if (flowRoute) {
       if (!config.agentFlow.enabled) throw new HttpError(404, 'ERR_AGENT_FLOW_DISABLED', 'agent flows are disabled');
-      const id = decodeURIComponent(flowRoute[1]!);
+      const id = decodeId(flowRoute[1]!, 'ERR_BAD_FLOW_ID');
       const action = flowRoute[2];
       if (!action && req.method === 'DELETE') {
         const removed = flows.delete(id);
@@ -638,7 +661,27 @@ export function createGateway(config: GatewayConfig): Gateway {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          const text = restorer.push(decoder.decode(value, { stream: true }));
+          let text: string;
+          try {
+            text = restorer.push(decoder.decode(value, { stream: true }));
+          } catch (error) {
+            if (!(error instanceof SseEventTooLargeError)) throw error;
+            // The headers are gone, so a status code can no longer say what
+            // happened. End the stream with an SSE error event the client can
+            // read, and stop reading the upstream.
+            controller.abort();
+            logger.error({ msg: 'streamed event too large', route: route.name, path: pathname });
+            const notice = `${error.emitted}event: error\ndata: ${JSON.stringify({
+              error: true,
+              code: 'ERR_RESPONSE_TOO_LARGE',
+              message: error.message,
+            })}\n\n`;
+            const chunk = Buffer.from(notice, 'utf8');
+            metrics.bytesOut += chunk.length;
+            await writeChunk(res, chunk);
+            res.end();
+            return 502;
+          }
           if (text) {
             const chunk = Buffer.from(text, 'utf8');
             metrics.bytesOut += chunk.length;
@@ -714,6 +757,9 @@ export function createGateway(config: GatewayConfig): Gateway {
         metrics.request(isApi ? 'api' : (matchRoute(config.routes, pathname)?.name ?? 'none'), status);
       })
       .catch((error: unknown) => {
+        // A redaction limit (a string longer than limits.maxInputLength, more
+        // findings than limits.maxFindings) is the input's fault, not ours.
+        if (error instanceof RedactionLimitError) error = new HttpError(413, error.code, error.message);
         const status = error instanceof HttpError ? error.status : 500;
         const code = error instanceof HttpError ? error.code : 'ERR_INTERNAL';
         const message = error instanceof HttpError ? error.message : 'the gateway failed to handle this request';

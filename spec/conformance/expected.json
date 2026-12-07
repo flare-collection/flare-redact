@@ -360,6 +360,20 @@
     ],
     "redact": "API_KEY=***"
   },
+  "assignment/literal-values": {
+    "findings": [
+      {
+        "column": 65,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 78,
+        "line": 1,
+        "risk": "critical",
+        "start": 64
+      }
+    ],
+    "redact": "password: null, token: undefined, secret=true, api_key: \"None\", pwd: ***"
+  },
   "assignment/long-s": {
     "findings": [
       {
@@ -373,6 +387,29 @@
       }
     ],
     "redact": "PAſſWORD=***"
+  },
+  "assignment/query-ampersand": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 26,
+        "line": 1,
+        "risk": "critical",
+        "start": 7
+      },
+      {
+        "column": 45,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 61,
+        "line": 1,
+        "risk": "critical",
+        "start": 44
+      }
+    ],
+    "redact": "/login?password=***&next=%2Fhome and password=***"
   },
   "assignment/quoted": {
     "findings": [
@@ -443,6 +480,20 @@
       }
     ],
     "redact": "пароль: ***"
+  },
+  "assignment/short-quoted": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 15,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "password: \"***\" pin='ab' secret: \"\" pwd=abc"
   },
   "assignment/single-quoted-passphrase": {
     "findings": [
@@ -600,6 +651,56 @@
     ],
     "redact": "ATATT3***"
   },
+  "authorization/api-key-scheme": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "authorization_scheme",
+        "end": 34,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "authorization_scheme",
+        "end": 72,
+        "line": 2,
+        "risk": "critical",
+        "start": 35
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "authorization_scheme",
+        "end": 109,
+        "line": 3,
+        "risk": "critical",
+        "start": 73
+      }
+    ],
+    "redact": "authorization: ApiKey ***\nAuthorization: Token ***\nProxy-Authorization: SSWS ***"
+  },
+  "authorization/json-value": {
+    "findings": [
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "authorization_scheme",
+        "end": 41,
+        "line": 1,
+        "risk": "critical",
+        "start": 2
+      }
+    ],
+    "redact": "{\"Authorization\": \"Api-Key ***\", \"accept\": \"json\"}"
+  },
+  "authorization/scheme-prose-untouched": {
+    "findings": [],
+    "redact": "Authorization: Token based auth is optional"
+  },
   "aws/access-key": {
     "findings": [
       {
@@ -688,6 +789,10 @@
     ],
     "redact": "Authorization: Basic ***"
   },
+  "basic/prose-untouched": {
+    "findings": [],
+    "redact": "Basic credentials are required. Basic Authentication or Basic SETTINGS"
+  },
   "bearer/header": {
     "findings": [
       {
@@ -701,6 +806,10 @@
       }
     ],
     "redact": "Authorization: Bearer ***"
+  },
+  "bearer/prose-untouched": {
+    "findings": [],
+    "redact": "Bearer authentication is used here; BEARER CREDENTIALS are rotated"
   },
   "brevo/key": {
     "findings": [
@@ -3614,7 +3723,7 @@
         "column": 11,
         "confidence": 0.92,
         "detector": "generic_assignment",
-        "end": 38,
+        "end": 31,
         "line": 1,
         "risk": "critical",
         "start": 10
@@ -3629,7 +3738,7 @@
         "start": 43
       }
     ],
-    "redact": "GET /cart?session_id=*** and JSESSIONID=***"
+    "redact": "GET /cart?session_id=***&page=2 and JSESSIONID=***"
   },
   "slack/token": {
     "findings": [

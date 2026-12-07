@@ -99,14 +99,17 @@ function keywordAlternation(): string {
 }
 
 /**
- * The value of an assignment: a quoted string up to its closing quote, spaces,
- * commas and escaped quotes included, so `password = "correct horse battery
- * staple"` is masked whole; or an unquoted run up to whitespace, a quote, `,` or `;`.
+ * The value of an assignment: a quoted string of any length up to its closing
+ * quote, spaces, commas and escaped quotes included, so `password = "correct
+ * horse battery staple"` and `password: "abc"` are masked whole; or an unquoted run
+ * of at least four characters up to whitespace, a quote, `,`, `;` or `&`, so
+ * `?session_id=…&page=2` keeps `&page=2`. An unquoted run of one to three
+ * characters before an `&` is a value with an `&` in it and runs on past it.
  */
 const ASSIGNED_VALUE =
-  `(?:"(?:[^"\\\\\\r\\n]|\\\\[^\\r\\n]){4,}"` +
-  `|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n]){4,}'` +
-  `|["']?[^\\s"',;]{4,}["']?)`;
+  `(?:"(?:[^"\\\\\\r\\n]|\\\\[^\\r\\n])+"` +
+  `|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])+'` +
+  `|["']?(?:[^\\s"',;&]{4,}|[^\\s"',;&]{1,3}&[^\\s"',;]*)["']?)`;
 
 /** `password = value` / `密码: value` in any listed language. Unicode-aware. */
 export function assignmentPattern(): RegExp {

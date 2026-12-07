@@ -8,7 +8,7 @@
  */
 
 import type { AgentFlow } from '../agent.js';
-import { createSession, type RedactOptions, type Session } from '../index.js';
+import { createSession, type Session, type SessionOptions } from '../index.js';
 
 export interface SessionRecord {
   id: string;
@@ -48,7 +48,7 @@ export class SessionStore {
     return this.records.size;
   }
 
-  create(options: RedactOptions): SessionRecord {
+  create(options: SessionOptions): SessionRecord {
     this.sweep();
     if (this.records.size >= this.max) {
       const oldest = this.records.keys().next();

@@ -11,6 +11,7 @@ import {
   isAtomicObject,
   mapGraph,
   numberText,
+  printedText,
   ownDataProperties,
   PathHit,
   slotView,
@@ -204,6 +205,11 @@ function sensitiveFindings(
       if (!allow(text)) push(text, at);
       return;
     }
+    if (typeof v === 'symbol' || typeof v === 'function' || v instanceof RegExp) {
+      const text = typeof v === 'symbol' || typeof v === 'function' ? printedText(v) : String(v);
+      if (!allow(text)) push(text, at);
+      return;
+    }
     if (!v || typeof v !== 'object') return;
     if (v instanceof PathHit) {
       out.push(pathFinding(at, v.value, opts.includeValues));
@@ -216,7 +222,7 @@ function sensitiveFindings(
       if (!allow(text)) push(text, at);
       return;
     }
-    if (v instanceof URL || v instanceof URLSearchParams) {
+    if (v instanceof URL) {
       visit(v.toString(), at);
       return;
     }
@@ -292,7 +298,7 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
         walk(value.message, path ? `${path}.message` : 'message');
         for (const [key, descriptor] of errorChain(value)) walk(descriptor.value, path ? `${path}.${key}` : key);
       }
-      if (value instanceof URL || value instanceof URLSearchParams) {
+      if (value instanceof URL) {
         walk(value.toString(), path);
         return;
       }
@@ -394,7 +400,7 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
         await walk(value.message, path ? `${path}.message` : 'message');
         for (const [key, descriptor] of errorChain(value)) await walk(descriptor.value, path ? `${path}.${key}` : key);
       }
-      if (value instanceof URL || value instanceof URLSearchParams) {
+      if (value instanceof URL) {
         await walk(value.toString(), path);
         return;
       }

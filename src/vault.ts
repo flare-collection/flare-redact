@@ -3,6 +3,7 @@ import {
   keyMatcher,
   allowMatcher,
   scanString,
+  RedactionLimitError,
   type RedactOptions,
 } from './engine.js';
 import { mapGraph, PathHit } from './graph.js';
@@ -19,6 +20,20 @@ export interface VaultOptions extends RedactOptions {
   placeholder?: (detectorId: string, index: number) => string;
   /** Human-readable counters are predictable; use only for trusted local flows. */
   placeholderStyle?: 'opaque' | 'readable';
+  /**
+   * The most distinct values the vault may hold. A `redact()` call that would
+   * pass it throws a `RedactionLimitError` and adds nothing: the values it had
+   * already stored in that call are taken out again. Default: no limit.
+   */
+  maxEntries?: number;
+}
+
+/** A vault's `redact()` refused because it would pass `maxEntries`. */
+export class VaultFullError extends RedactionLimitError {
+  constructor(readonly maxEntries: number) {
+    super(`The vault already holds ${maxEntries} values, its configured limit.`);
+    this.name = 'VaultFullError';
+  }
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -220,13 +235,23 @@ export function createVault(opts: VaultOptions = {}): Vault {
     ? ((id, n) => `[${id.toUpperCase()}_${n}]`)
     : ((id) => `[FR_${id.toUpperCase()}_${opaqueToken()}]`));
 
+  const maxEntries = opts.maxEntries ?? Number.POSITIVE_INFINITY;
+  if (maxEntries !== Number.POSITIVE_INFINITY && !(Number.isSafeInteger(maxEntries) && maxEntries > 0)) {
+    throw new RangeError('maxEntries must be a positive whole number.');
+  }
+
   const origToPh = new Map<string, string>();
   const phToOrig = new Map<string, string>();
   const counts = new Map<string, number>();
+  // What the current redact() call stored, so a failed call can take it out.
+  let added: Array<[string, string]> = [];
 
   const mint = (value: string, detId: string): string => {
     const existing = origToPh.get(value);
     if (existing) return existing;
+    if (phToOrig.size >= maxEntries) {
+      throw new VaultFullError(maxEntries);
+    }
     const n = (counts.get(detId) ?? 0) + 1;
     counts.set(detId, n);
     const ph = fmt(detId, n);
@@ -236,7 +261,27 @@ export function createVault(opts: VaultOptions = {}): Vault {
     }
     origToPh.set(value, ph);
     phToOrig.set(ph, value);
+    added.push([value, detId]);
     return ph;
+  };
+
+  // A redact() call stores all of its values or none of them, so an input
+  // that fails part way (a limit, a string too long) leaves the vault as it was.
+  const atomically = <T>(run: () => T): T => {
+    added = [];
+    try {
+      return run();
+    } catch (error) {
+      for (const [value, detId] of added) {
+        const ph = origToPh.get(value)!;
+        origToPh.delete(value);
+        phToOrig.delete(ph);
+        counts.set(detId, counts.get(detId)! - 1);
+      }
+      throw error;
+    } finally {
+      added = [];
+    }
   };
 
   const redactStr = (text: string): string => {
@@ -273,7 +318,7 @@ export function createVault(opts: VaultOptions = {}): Vault {
   });
 
   return {
-    redact: <T>(input: T) => redactGraph(withPaths(input), redactStr, matchKey, allow, mint) as T,
+    redact: <T>(input: T) => atomically(() => redactGraph(withPaths(input), redactStr, matchKey, allow, mint) as T),
     restore: <T>(input: T) => walkStrings(input, buildJsonAwareRestore([...phToOrig])) as T,
     entries: () => [...phToOrig],
     get size() {

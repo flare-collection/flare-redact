@@ -15,7 +15,7 @@ To run a commit that is not released yet, or to pin a tag, install from the
 repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.14.0#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.15.0#subdirectory=sdk/python"
 ```
 
 ```python

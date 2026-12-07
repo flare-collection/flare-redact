@@ -282,6 +282,8 @@ export const CORE_DETECTORS: Detector[] = [
     label: 'Bearer token',
     why: 'A bearer token in an Authorization header is a live credential.',
     pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{8,}={0,2}/g,
+    // Prose about the scheme ("Bearer authentication is used") is not a token.
+    reject: [/^Bearer\s+(?:[Aa]uthentication|[Aa]uthorization|[Cc]redentials?|AUTHENTICATION|AUTHORIZATION|CREDENTIALS?)$/],
     mask: () => 'Bearer ***',
     default: true,
   },
@@ -290,8 +292,23 @@ export const CORE_DETECTORS: Detector[] = [
     label: 'Basic auth header',
     why: 'Base64 in a Basic header decodes straight back to user:password.',
     pattern: /\bBasic\s+[A-Za-z0-9+/]{8,}={0,2}/g,
+    // Base64 of user:password mixes cases or digits; a plain word such as
+    // "credentials", "Authentication" or "SETTINGS" is prose.
+    reject: [/^Basic\s+(?:[A-Za-z][a-z]+|[A-Z]+)$/],
     mask: () => 'Basic ***',
     default: true,
+  },
+  {
+    id: 'authorization_scheme',
+    label: 'Authorization header',
+    why: 'An API key or token after an Authorization scheme such as ApiKey or Token is a live credential.',
+    // Bearer and Basic have their own detectors; these are the other schemes
+    // APIs use for a static key (Django REST, Okta SSWS, Azure SharedKey, ...).
+    pattern: /\b(?:proxy-)?authorization["']?[ \t]*[:=][ \t]*["']?(?:api[-_]?key|key|token|ssws|sharedkey|splunk|genie[-_]?key)[ \t]+[A-Za-z0-9._~+/:-]{6,}={0,2}/gi,
+    mask: (m) => m.replace(/^([\s\S]*[ \t])[^ \t]+$/u, '$1***'),
+    default: true,
+    risk: 'critical',
+    confidence: 0.92,
   },
   {
     id: 'url_credentials',
@@ -323,7 +340,9 @@ export const CORE_DETECTORS: Detector[] = [
     pattern: assignmentPattern(),
     // Everything after the operator and an opening quote, up to a closing quote:
     // a quoted passphrase is masked whole, spaces and all.
-    mask: (m) => m.replace(/^([\s\S]*?[:=]\s*["']?)[\s\S]{4,}?(["']?)$/u, '$1***$2'),
+    // A literal null, boolean or undefined is no secret: `password: null`.
+    reject: [/^[\s\S]*?[:=]\s*["']?(?:null|nil|none|true|false|undefined)["']?$/iu],
+    mask: (m) => m.replace(/^([\s\S]*?[:=]\s*["']?)[\s\S]+?(["']?)$/u, '$1***$2'),
     default: true,
     tags: ['secret'],
   },

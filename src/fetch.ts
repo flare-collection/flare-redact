@@ -24,7 +24,17 @@ function makeHostMatch(hosts?: Array<string | RegExp>): (host: string) => boolea
   if (!hosts?.length) return () => false;
   return (host) =>
     !!host &&
-    hosts.some((h) => (h instanceof RegExp ? h.test(host) : host === h || host.endsWith('.' + h)));
+    hosts.some((h) => {
+      if (!(h instanceof RegExp)) return host === h || host.endsWith('.' + h);
+      // A /g or /y pattern keeps lastIndex between calls; start each test fresh.
+      h.lastIndex = 0;
+      return h.test(host);
+    });
+}
+
+function isFormBody(body: unknown): boolean {
+  return (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams)
+    || (typeof FormData !== 'undefined' && body instanceof FormData);
 }
 
 function redactBody(body: string, opts: RedactOptions): string {
@@ -38,15 +48,20 @@ function redactBody(body: string, opts: RedactOptions): string {
 /**
  * Wrap `fetch` so secrets and PII are stripped from a request body before it
  * leaves for a host you name — analytics, telemetry, a webhook, a log sink.
- * Requests to every other host pass through untouched.
+ * Requests to every other host pass through untouched. A string (JSON or
+ * text), URLSearchParams or FormData body is redacted; a Blob, ArrayBuffer or
+ * stream body is sent as it is.
  *
  *   const fetch = wrapFetch(globalThis.fetch, { hosts: ['api.segment.io'] });
  */
 export function wrapFetch(fetchImpl: FetchFn, opts: FetchGuardOptions = {}): FetchFn {
   const match = makeHostMatch(opts.hosts);
   return (input, init) => {
-    if (init && typeof init.body === 'string' && match(hostOf(input))) {
-      return fetchImpl(input, { ...init, body: redactBody(init.body, opts) });
+    const body = init?.body;
+    if (init && match(hostOf(input))) {
+      if (typeof body === 'string') return fetchImpl(input, { ...init, body: redactBody(body, opts) });
+      // A form body is rebuilt with its decoded values masked; a file in it is kept.
+      if (isFormBody(body)) return fetchImpl(input, { ...init, body: redact(body, opts) });
     }
     return fetchImpl(input, init);
   };
