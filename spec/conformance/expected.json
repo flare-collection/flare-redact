@@ -1139,6 +1139,89 @@
     "findings": [],
     "redact": "meet me @ noon"
   },
+  "encoded/email-in-query": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 24,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 43,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 57,
+        "line": 1,
+        "risk": "high",
+        "start": 42
+      }
+    ],
+    "redact": "?email=b***%40***&page=2 and plain b***@***"
+  },
+  "encoded/not-an-email": {
+    "findings": [],
+    "redact": "progress 50%40 items, 3%40x"
+  },
+  "encoded/private-key-form-encoded": {
+    "findings": [
+      {
+        "column": 5,
+        "confidence": 0.92,
+        "detector": "private_key",
+        "end": 94,
+        "line": 1,
+        "risk": "critical",
+        "start": 4
+      }
+    ],
+    "redact": "key=[REDACTED PRIVATE KEY]&n=2"
+  },
+  "encoded/private-key-in-query": {
+    "findings": [
+      {
+        "column": 5,
+        "confidence": 0.92,
+        "detector": "private_key",
+        "end": 116,
+        "line": 1,
+        "risk": "critical",
+        "start": 4
+      }
+    ],
+    "redact": "key=[REDACTED PRIVATE KEY]&next=1"
+  },
+  "encoded/url-credentials-in-query": {
+    "findings": [
+      {
+        "column": 31,
+        "confidence": 0.92,
+        "detector": "url_credentials",
+        "end": 72,
+        "line": 1,
+        "risk": "critical",
+        "start": 30
+      }
+    ],
+    "redact": "GET /v1/export?format=csv&key=postgres%3A%2F%2Fapp%3A***%40db.internal%3A5432%2Fprod&x=1"
+  },
+  "encoded/url-credentials-lowercase-hex": {
+    "findings": [
+      {
+        "column": 5,
+        "confidence": 0.92,
+        "detector": "url_credentials",
+        "end": 43,
+        "line": 1,
+        "risk": "critical",
+        "start": 4
+      }
+    ],
+    "redact": "url=mysql%3a%2f%2froot%3a***%40db%2Fx&y=1"
+  },
   "entropy/enabled": {
     "findings": [
       {

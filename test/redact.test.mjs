@@ -355,3 +355,17 @@ test('assignments: literals are left, short quoted values masked, & ends an unqu
   assert.equal(redact('?session_id=abcdef123456&x=1'), '?session_id=***&x=1');
   assert.equal(redact('password=p&ssw0rd'), 'password=***', 'a short run before & is a value with an & in it');
 });
+
+test('percent-encoded secrets in a URL query are masked, and the URL stays encoded', () => {
+  assert.equal(
+    redact('/export?key=postgres%3A%2F%2Fapp%3Ai0qkMELu1xWIgpno%40db.internal%3A5432%2Fprod&x=1'),
+    '/export?key=postgres%3A%2F%2Fapp%3A***%40db.internal%3A5432%2Fprod&x=1',
+  );
+  assert.equal(
+    redact('key=-----BEGIN%20RSA%20PRIVATE%20KEY-----%0AMIIEow%2Fo%3D%3D%0A-----END%20RSA%20PRIVATE%20KEY-----&next=1'),
+    'key=[REDACTED PRIVATE KEY]&next=1',
+  );
+  assert.equal(redact('?email=bob%40example.com&page=2'), '?email=b***%40***&page=2');
+  assert.equal(redact('progress 50%40 items'), 'progress 50%40 items');
+  assert.equal(redact('postgres://app:secretpw@db/prod'), 'postgres://app:***@db/prod', 'the plain form is unchanged');
+});

@@ -2,7 +2,7 @@
   "$schema": "./detectors.schema.json",
   "spec": "FRS-1",
   "id": "flare-redact/core",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "title": "flare-redact core detector pack",
   "description": "The portable profile of the flare-redact detector set. Every pattern is written in the FRS-1 regular-expression subset so the JavaScript, Python, Go, Rust, Java and .NET engines compile it to the same automaton and produce byte-identical output. See spec/SPEC.md.",
   "license": "MIT",
@@ -47,7 +47,7 @@
       "id": "private_key",
       "label": "Private key",
       "why": "A PEM private key is a full cryptographic identity — whoever holds it is you.",
-      "pattern": "-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:{{ANY}}*?-----END [A-Z0-9 ]{1,60}-----|{{ANY}}*)",
+      "pattern": "-----BEGIN(?: |%20|\\+)(?:[A-Z0-9]+(?: |%20|\\+)){0,3}PRIVATE(?: |%20|\\+)KEY(?:(?: |%20|\\+)BLOCK)?-----(?:{{ANY}}*?-----END(?: |%20|\\+)[A-Z0-9 %+]{1,72}-----|{{ANY}}*)",
       "prefilter": [
         "-----begin"
       ],
@@ -369,16 +369,17 @@
       "id": "url_credentials",
       "label": "Credentials in URL",
       "why": "A password baked into a connection string, with or without a username, leaks the password.",
-      "pattern": "[a-zA-Z][a-zA-Z0-9_+.-]{0,63}://[^:@ \\t\\n\\x0B\\f\\r/]*:[^@ \\t\\n\\x0B\\f\\r/]+@",
+      "pattern": "[a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?:://[^:@ \\t\\n\\x0B\\f\\r/]*:[^@ \\t\\n\\x0B\\f\\r/]+@|%3[Aa]%2[Ff]%2[Ff](?:[^% \\t\\n\\x0B\\f\\r&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa](?:[^% \\t\\n\\x0B\\f\\r&#/@]|%(?:[0135-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|4[1-9A-Fa-f]))+%40)",
       "boundary": {
         "before": "word"
       },
       "prefilter": [
-        "://"
+        "://",
+        "%3a%2f%2f"
       ],
       "mask": {
         "type": "replace",
-        "pattern": "([a-zA-Z][a-zA-Z0-9_+.-]{0,63}://[^:@ \\t\\n\\x0B\\f\\r/]*:)[^@ \\t\\n\\x0B\\f\\r/]+(@)",
+        "pattern": "([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?:://[^:@ \\t\\n\\x0B\\f\\r/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^% \\t\\n\\x0B\\f\\r&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa])){{ANY}}+(@|%40)",
         "replacement": "$1***$2"
       },
       "default": true,
@@ -433,18 +434,19 @@
       "id": "email",
       "label": "Email address",
       "why": "Personal data that usually does not belong in logs.",
-      "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,24}",
+      "pattern": "[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\\.[A-Za-z]{2,24}",
       "boundary": {
         "before": "word",
         "after": "word"
       },
       "prefilter": [
-        "@"
+        "@",
+        "%40"
       ],
       "mask": {
         "type": "replace",
-        "pattern": "({{ANY}}){{ANY}}*",
-        "replacement": "$1***@***"
+        "pattern": "({{ANY}})[^@]*(@|%40){{ANY}}*",
+        "replacement": "$1***$2***"
       },
       "default": true,
       "tags": [

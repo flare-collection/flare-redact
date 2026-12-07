@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.15.1 (2026-12-08)
+
+### Fixed: percent-encoded secrets in URLs (all six engines)
+
+A connection string or a private key passed in a URL query string is
+percent-encoded, and the detectors only knew the plain form. On the synthetic
+secrets corpus, all ten misses were of this kind; recall is now 100%, still
+with no false positives.
+
+- **`url_credentials`** also finds `postgres%3A%2F%2Fapp%3Apw%40db`, in upper
+  or lower case hex, and masks only the password:
+  `postgres%3A%2F%2Fapp%3A***%40db`, so the URL stays encoded.
+- **`private_key`** also finds a PEM block whose spaces are `%20` or `+`
+  (`-----BEGIN%20RSA%20PRIVATE%20KEY-----%0A...`).
+- **`email`** also finds `bob%40example.com`, the form an address takes in a
+  query string (`?email=...`), and masks it as `b***%40***`.
+- With `entities` on, a personal or token-carrying URL is still masked whole:
+  `private_url` now wins over any number of findings inside it.
+
 ## 1.15.0 (2026-12-08)
 
 A second outside audit of 1.14.0 found one real gap in the gateway and a set

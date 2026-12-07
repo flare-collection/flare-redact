@@ -161,7 +161,9 @@ export const CORE_DETECTORS: Detector[] = [
     why: 'A PEM private key is a full cryptographic identity — whoever holds it is you.',
     // Fails closed from the BEGIN line: the key ends at the first END footer of
     // any label, or at the end of the input when a truncated key has none.
-    pattern: /-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]{1,60}-----|[\s\S]*)/g,
+    // The spaces may be percent-encoded (`%20`) or form-encoded (`+`), as when
+    // a key is passed in a URL query string.
+    pattern: /-----BEGIN(?: |%20|\+)(?:[A-Z0-9]+(?: |%20|\+)){0,3}PRIVATE(?: |%20|\+)KEY(?:(?: |%20|\+)BLOCK)?-----(?:[\s\S]*?-----END(?: |%20|\+)[A-Z0-9 %+]{1,72}-----|[\s\S]*)/g,
     mask: () => '[REDACTED PRIVATE KEY]',
     default: true,
   },
@@ -314,8 +316,12 @@ export const CORE_DETECTORS: Detector[] = [
     id: 'url_credentials',
     label: 'Credentials in URL',
     why: 'A password baked into a connection string, with or without a username, leaks the password.',
-    pattern: /\b[a-zA-Z][a-zA-Z0-9_+.-]{0,63}:\/\/[^:@\s/]*:[^@\s/]+@/g,
-    mask: (m) => m.replace(/^([^:]+:\/\/[^:@\s/]*:)[^@\s/]+@$/, '$1***@'),
+    // Also percent-encoded, as a connection string passed in a URL query:
+    // `postgres%3A%2F%2Fapp%3Apw%40db`. The encoded user part stops at `%3A`,
+    // the password at `%40` or `%2F`, so the mask keeps the URL valid.
+    pattern: /\b[a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:[^@\s/]+@|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa](?:[^%\s&#/@]|%(?:[0135-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|4[1-9A-Fa-f]))+%40)/g,
+    mask: (m) => m.replace(/^([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa]))[\s\S]+(@|%40)$/, '$1***$2'),
+    prefilter: ['://', '%3a%2f%2f'],
     default: true,
   },
   {
@@ -350,11 +356,13 @@ export const CORE_DETECTORS: Detector[] = [
     id: 'email',
     label: 'Email address',
     why: 'Personal data that usually does not belong in logs.',
-    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b/g,
-    mask: (m) => (m[0] ?? '') + '***@***',
+    // `%40` too, the form an address takes in a URL query (`?email=bob%40x.io`);
+    // the mask keeps whichever form it found, so the URL stays valid.
+    pattern: /\b[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b/g,
+    mask: (m) => m.replace(/^([\s\S])[^@]*(@|%40)[\s\S]*$/, '$1***$2***'),
     default: true,
     tags: ['pii'],
-    prefilter: ['@'],
+    prefilter: ['@', '%40'],
   },
   {
     id: 'obfuscated_email',
