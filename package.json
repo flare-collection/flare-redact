@@ -1,7 +1,7 @@
 {
   "name": "flare-redact",
   "version": "1.15.1",
-  "description": "Keep secrets and PII out of logs, Sentry, LLM prompts and commits. Reads values, not field names. Zero dependencies.",
+  "description": "Node.js and TypeScript redaction library: keep secrets and PII out of logs, Sentry, LLM prompts and commits. Reads values, not field names. Zero dependencies.",
   "type": "module",
   "sideEffects": [
     "./dist/register.js",
