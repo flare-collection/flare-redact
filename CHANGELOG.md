@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.16.0 (2026-12-08)
+
+### Faster scanning, same results (JavaScript)
+
+Every string was run against every detector's pattern, about a hundred regex
+calls even for `POST` or `pro`. The scan now skips a pattern when the string
+cannot hold a match, worked out once per pattern from the pattern itself:
+
+- **Length:** the shortest text the pattern can match. A three-letter value
+  skips almost every detector.
+- **Characters:** a set of characters every match needs one of. `[:=]` for an
+  assignment, `@` for an email.
+- **Pairs:** two characters side by side that every match needs, such as
+  `p_` in a GitHub token. Prose has every letter, but rarely the pair, so a
+  log message now runs 5 to 8 patterns instead of about 40.
+
+A detector is only skipped when no match is possible, so findings and output
+are the same as 1.15.1. That was checked by running both versions on the
+conformance cases, the Gretel PII set, the secrets corpus, gitleaks samples,
+every string in the test suite and 150,000 slices of them, under seven
+policies: 673,493 comparisons, no difference. Every built-in pattern, and
+8,000 random patterns on 64,000 random strings, are tested against their own
+bounds.
+
+Also faster: plain objects skip the class checks in the object walk, and the
+answer for a key name is remembered (bounded at 4,096 keys).
+
+| Workload | 1.15.1 | 1.16.0 |
+|---|---|---|
+| The log record from `bench/object-redactors.mjs` | 50 µs | 16.5 µs |
+| 400 Gretel PII documents | 35 ms | 19 ms |
+| 400 JSON log lines from the secrets corpus | 4.8 ms | 3.5 ms |
+| 100 KB of repeated log lines | 3.7 ms | 2.8 ms |
+
+Defaults, Node 22.23 on an Apple A18 Pro; old and new run in turn, each figure
+the fastest of 9 rounds, middle of 3 runs. The `llm` preset gains little: its
+time goes to entity recognition, which this release does not touch.
+
+The browser bundles grow by about 3.5 KB gzipped for the pattern analysis:
+`flare-redact/lite` is now about 40 KB and the full build about 70 KB.
+
+Other engines are unchanged; their version moves to 1.16.0 with the pack.
+
 ## 1.15.1 (2026-12-08)
 
 ### Fixed: percent-encoded secrets in URLs (all six engines)

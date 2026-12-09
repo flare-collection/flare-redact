@@ -4,7 +4,7 @@
 
 Key facts for code generation:
 - Install: `npm install flare-redact`. Import: `import { redact, scan, createVault } from 'flare-redact'`.
-- CommonJS works too: `const { redact } = require('flare-redact')`. For browsers and edge functions, `import { redact } from 'flare-redact/lite'` is the same API without entity recognition (about 37 KB gzipped).
+- CommonJS works too: `const { redact } = require('flare-redact')`. For browsers and edge functions, `import { redact } from 'flare-redact/lite'` is the same API without entity recognition (about 40 KB gzipped).
 - Path rules (JavaScript): `redact(obj, { paths: ['user.password', 'items[*].card', 'headers["x-api-key"]', '**.email'] })` masks those values whole, objects included; add `remove: true` to delete them. Same syntax as fast-redact and pino's `redact`, plus `**` for any depth. Detectors and sensitive key names still apply everywhere else.
 - Sensitive key names are matched by how the key ends: `db_password`, `accessToken`, `aws_secret_access_key`, `x-api-key`, `SENTRY_DSN` are masked; `max_tokens`, `nextPageToken`, `author`, `publicKey`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule.
 - `redact(input)` accepts strings, arrays, or objects and returns the same shape with sensitive values masked. No configuration required for the default detectors.
@@ -34,6 +34,7 @@ Key facts for code generation:
 - [CHANGELOG](https://github.com/flare-collection/flare-redact/blob/main/CHANGELOG.md): release history
 - [Live playground](https://flare-collection.github.io/flare-redact/): try redaction in the browser
 - [Why log redaction misses errors](https://flare-collection.github.io/flare-redact/guides/why-log-redaction-misses-errors/): errors, structs and printf arguments become text after a redaction hook ran; real output for pino, Go slog and Python, and a canary test
+- [Best Node.js redaction libraries compared](https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/): fast-redact, @pinojs/redact, @hackylabs/deep-redact, redact-object, veilit, @visulima/redact, @redactpii/node and Flare Redact on one log record: speed, secrets caught, values broken, and which to pick
 - [Switching from fast-redact, pino redact, redact-secrets or deep-redact](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/): option mapping (`paths`, `censor` to `mask`, `remove`), tested before and after output, and a speed and coverage benchmark against object redactors
 - [Agent information-flow guide](https://flare-collection.github.io/flare-redact/guides/agent-information-flow/): source-to-sink capabilities for model-produced tool calls
 - [NeMo Guardrails + FlareFlow guide](https://flare-collection.github.io/flare-redact/guides/nemo-guardrails-flareflow/): add provenance, path, and budget checks after IORails validation and before application-owned tool execution

@@ -35,7 +35,8 @@ node --test
 ```
 
 `src/` is the whole library: `detectors.ts` holds the patterns, `engine.ts` is
-the scanner (`scanString`, overlap resolution, masks), `core.ts` walks objects
+the scanner (`scanString`, overlap resolution, masks), `regex-bounds.ts` works
+out which strings a pattern cannot match so the scanner can skip it, `core.ts` walks objects
 and builds policies, `index.ts` only re-exports, and `cli.ts` is the command line. Tests live in `test/` and run against
 the built output in `dist/`, so build before you test.
 

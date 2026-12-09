@@ -63,7 +63,7 @@ import { redact } from 'flare-redact/lite';     // browsers and edge functions
 ```
 
 `flare-redact/lite` is the same API without [free-text entity
-recognition](#free-text-pii-without-a-model), about 37 KB gzipped instead of 67 KB.
+recognition](#free-text-pii-without-a-model), about 40 KB gzipped instead of 70 KB.
 Every secret detector and the pattern detectors for emails, cards, phones and IDs
 are in it; `entities: true` throws `ERR_ENTITIES_UNAVAILABLE` there, and the `llm`
 and `gdpr` presets run without entities.
@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.15.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.16.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.15.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.16.0" }
 ```
 
 ```python
@@ -1389,7 +1389,7 @@ Please call me at *** ** **** **** or mail ***************
   text names and addresses are not caught by default; add
   `enable: ['pii', 'entities']`, or keep a selector-based mask on the parts of
   the page that show them.
-- It runs in the browser with no Node built-ins: about 57 kB gzipped with every
+- It runs in the browser with no Node built-ins: about 68 kB gzipped with every
   detector bundled. Repeated texts are cached.
 
 Checked with rrweb 2.2, which Sentry and PostHog both record with. This makes
@@ -1418,7 +1418,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.15.1
+    rev: v1.16.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1483,7 +1483,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.15.1 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.16.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and

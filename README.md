@@ -67,7 +67,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
   value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
 - 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 37 KB gzipped `flare-redact/lite` for the browser.
+  `import` or `require`, and a 40 KB gzipped `flare-redact/lite` for the browser.
 - 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
   spec and pass the same conformance suite.
 
@@ -224,11 +224,12 @@ Polars, and `redact(note)` in DuckDB ([details](https://github.com/flare-collect
 | Microsoft Presidio | Model-based PII detection in prose, as a Python service | Runs in-process with no model and no dependencies; plug a model in with `semanticProvider` when you need that recall |
 
 On one log record with nine planted secrets, fast-redact with five listed paths
-takes 1.4 µs and catches 5; flare-redact with its defaults takes 41 µs and
+takes 1.6 µs and catches 5; flare-redact with its defaults takes 18 µs and
 catches all 9, including the key and email in the message, the token in a URL
 and the password in an error string. If the paths are all you need, fast-redact
 is faster. Run [`bench/object-redactors.mjs`](https://github.com/flare-collection/flare-redact/blob/main/bench/object-redactors.mjs) on your
-own records; the [switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/)
+own records; the [comparison of nine Node.js redaction libraries](https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/)
+has the full table, and the [switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/)
 maps every option.
 
 ## FAQ
@@ -241,6 +242,13 @@ Start the app with `node --import flare-redact/register app.js`, or add
 Wrap the client with `wrapOpenAI` or `wrapAnthropic`, or on the Vercel AI SDK
 add `flareRedactMiddleware()` to the model. Sensitive values become
 placeholders before the request is sent and are restored in the reply.
+
+**What is the best redaction library for Node.js?**
+It depends on where your secrets are. For fields you can list, fast-redact or
+pino's `redact` is fastest. For secrets inside strings (error messages, URLs,
+prompts) you need one that reads values. The
+[comparison](https://flare-collection.github.io/flare-redact/guides/best-nodejs-redaction-libraries/)
+runs nine libraries on the same record.
 
 **I already use pino's `redact` or fast-redact. Do I have to drop it?**
 No. Spread `pinoRedact()` next to your `redact` list, or move the list into

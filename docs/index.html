@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JavaScript PII &amp; Secret Redaction Library | Flare Redact</title>
+  <title>Node.js Redaction Library for Secrets and PII | Flare Redact</title>
   <meta name="description" content="Redact PII, API keys, tokens, and credentials in JavaScript and TypeScript. Enforce information flow across LLM agent tools with source-to-sink capabilities.">
   <meta name="keywords" content="redact, redaction, pii redaction, data masking, mask pii, mask secrets, secret detection, secret scanning, javascript, typescript, nodejs, llm, openai, anonymization, gdpr, pci, zero dependency">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://flare-collection.github.io/flare-redact/">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="JavaScript PII &amp; Secret Redaction Library | Flare Redact">
+  <meta property="og:title" content="Node.js Redaction Library for Secrets and PII | Flare Redact">
   <meta property="og:description" content="Local, zero-dependency redaction for logs, LLM prompts, MCP tools, HTTP, SDKs, and datasets.">
   <meta property="og:url" content="https://flare-collection.github.io/flare-redact/">
   <meta property="og:image" content="https://flare-collection.github.io/flare-redact/social-preview.png">
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="640">
   <meta property="og:image:alt" content="flare-redact: keep secrets and PII out of logs, LLM prompts and Sentry">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="JavaScript PII &amp; Secret Redaction Library | Flare Redact">
+  <meta name="twitter:title" content="Node.js Redaction Library for Secrets and PII | Flare Redact">
   <meta name="twitter:description" content="Redact locally across logs, LLM prompts, MCP tools, HTTP, SDKs, and datasets.">
   <script type="application/ld+json">
   {
@@ -28,7 +28,7 @@
     "codeRepository": "https://github.com/flare-collection/flare-redact",
     "url": "https://flare-collection.github.io/flare-redact/",
     "downloadUrl": "https://www.npmjs.com/package/flare-redact",
-    "softwareVersion": "1.15.1",
+    "softwareVersion": "1.16.0",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Cross-platform",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -213,6 +213,10 @@
           <h3>Hide secrets in Node.js logs</h3>
           <p>Protect Pino, Winston, console, HTTP request snapshots, and streams.</p>
         </a>
+        <a class="guide" href="guides/best-nodejs-redaction-libraries/">
+          <h3>Node.js redaction libraries compared</h3>
+          <p>fast-redact, pino, deep-redact, visulima, redactpii, veilit and Flare Redact on one log record: speed, what each catches, and when to pick which.</p>
+        </a>
         <a class="guide" href="guides/migrate-to-flare-redact/">
           <h3>Coming from fast-redact or pino redact</h3>
           <p>Keep your paths, catch what is inside the strings too. Tested migration and a benchmark.</p>
@@ -260,7 +264,7 @@ wallet 0x742d35Cc6634C0532925a3b844Bc454e4438f44e`;
       // Bundled from the same release that ships to npm; nothing leaves this page.
       const mod = await import('./playground/flare-redact.min.js');
       redact = mod.redact; scan = mod.scan;
-      status.textContent = 'v1.15.1 · runs entirely in your browser';
+      status.textContent = 'v1.16.0 · runs entirely in your browser';
     } catch (e) {
       status.textContent = 'failed to load library';
       $('out').textContent = 'Could not load the playground bundle.';

@@ -21,7 +21,7 @@ redact({ note: 'my aws key is AKIAIOSFODNN7EXAMPLE', password: 'hunter2' });
 
 ```js
 const { redact } = require('flare-redact');   // CommonJS works the same way
-import { redact } from 'flare-redact/lite';   // browsers/edge: same API, no entity recognition, ~37 KB gzipped
+import { redact } from 'flare-redact/lite';   // browsers/edge: same API, no entity recognition, ~40 KB gzipped
 ```
 
 ## Core API (from 'flare-redact')
