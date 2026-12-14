@@ -187,6 +187,8 @@ test('random patterns on random text: no match is ever outside the bounds', () =
 
 test('a short or plain string gives the same result as before the gate', () => {
   // Values a log line repeats: none of them is a secret, and none is skipped wrongly.
+  // The gate is built after a plan's first few strings, so warm it up first.
+  for (let i = 0; i < 40; i++) scan(`warm up ${i}`);
   for (const text of ['POST', 'pro', 'api.example.com', 'curl/8.7.1', 'ECONNREFUSED', 'A-100']) {
     assert.deepEqual(scan(text), []);
     assert.equal(redact(text), text);
@@ -217,10 +219,59 @@ test('a scan started from inside another scan does not disturb it', () => {
   policy = compilePolicy({ detectors: [ticket, ...DETECTORS] });
   const plain = compilePolicy({ detectors: [{ ...ticket, validate: () => true }, ...DETECTORS] });
   const text = 'ACME-1234 failed for ada@example.com with ghp_' + 'a'.repeat(36) + ' and sk_live_' + 'c'.repeat(24);
+  // A fresh plan tests every pattern, so the inner scans also run the ticket
+  // pattern the outer scan is in the middle of.
+  assert.equal(policy.redact(text), '*** failed for a***@*** with ghp_*** and sk_live_***');
+  assert.equal(plain.redact(text), '*** failed for a***@*** with ghp_*** and sk_live_***');
+  // Past the warm-up, so both policies scan through the gate and its profile.
+  for (let i = 0; i < 40; i++) {
+    policy.redact(`warm up ${i}`);
+    plain.redact(`warm up ${i}`);
+  }
   assert.equal(policy.redact(text), plain.redact(text));
   assert.deepEqual(
     policy.scan(text).map((f) => f.detector),
     plain.scan(text).map((f) => f.detector),
   );
   assert.equal(policy.redact(text), '*** failed for a***@*** with ghp_*** and sk_live_***');
+});
+
+test('findings are the same before and after a plan builds its gate', () => {
+  // A fresh policy tests every pattern for its first strings, then switches to
+  // the gate. Scanning the same strings in both phases must give the same result.
+  const policy = compilePolicy({ preset: 'strict' });
+  const texts = [
+    'ada@example.com', 'ghp_' + 'a'.repeat(36), 'card 4111 1111 1111 1111', 'POST', '10.0.0.1',
+    'password=hunter22', 'AKIAIOSFODNN7EXAMPLE', 'call +44 20 7946 0958', 'pro', 'DE89 3704 0044 0532 0130 00',
+    'sk_live_' + 'c'.repeat(24), 'Bearer abcdefghijklmnop', 'nothing here', 'é ß ſ K', '0x' + 'f'.repeat(40),
+  ];
+  const before = texts.map((t) => JSON.stringify(policy.scan(t)));
+  for (let i = 0; i < 40; i++) policy.scan(`warm up ${i}`);
+  const after = texts.map((t) => JSON.stringify(policy.scan(t)));
+  assert.deepEqual(after, before);
+});
+
+test('one-off calls reuse the detector list only for the same options', () => {
+  const opts = { enable: ['ipv4'] };
+  const text = 'from 10.0.0.1 by ada@example.com';
+  const first = redact(text, opts);
+  assert.equal(redact(text, opts), first);
+  assert.notEqual(redact(text, {}), first);
+  // The options are read on every call, so changing them in place takes effect.
+  opts.enable = [];
+  assert.equal(redact(text, opts), redact(text, {}));
+  opts.disable = ['email'];
+  assert.equal(redact(text, opts), text);
+  // A custom detector or terms are never taken from the cache.
+  assert.equal(redact('see ACME-1 now', { terms: ['ACME-1'] }), 'see *** now');
+  assert.equal(redact('see ACME-1 now'), 'see ACME-1 now');
+  const custom = [{ id: 'acme', label: 'Acme', why: 'x', pattern: /ACME-\d/g, default: true }];
+  assert.equal(redact('see ACME-1 now', { custom }), 'see *** now');
+  assert.equal(redact('see ACME-1 now', { custom: [] }), 'see ACME-1 now');
+  // Entity labels are part of the key.
+  const who = 'My name is Alice Johnson and I live at 221B Baker Street.';
+  const persons = redact(who, { entities: { labels: ['private_person'] } });
+  const addresses = redact(who, { entities: { labels: ['private_address'] } });
+  assert.notEqual(persons, addresses);
+  assert.equal(redact(who, { entities: { labels: ['private_person'] } }), persons);
 });

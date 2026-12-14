@@ -239,7 +239,11 @@ function markBits(bits: Int32Array, index: readonly number[][], marks: Uint8Arra
 
 function bucketList(set: PairSet): PairList {
   const out: number[] = [];
-  for (let b = 0; b < PAIR_WORDS * 32; b++) if ((set[b >> 5]! & (1 << (b & 31))) !== 0) out.push(b);
+  for (let w = 0; w < PAIR_WORDS; w++) {
+    const word = set[w]!;
+    if (word === 0) continue;
+    for (let bit = 0; bit < 32; bit++) if ((word & (1 << bit)) !== 0) out.push(w * 32 + bit);
+  }
   return Uint16Array.from(out);
 }
 
@@ -330,7 +334,14 @@ function unionOfBranches(branches: Node[], sets: (node: Node) => Int32Array[], w
     const own = sets(branch);
     if (!own.length) return [];
     let best = own[0]!;
-    for (const set of own) if (setSize(set) < setSize(best)) best = set;
+    let bestSize = setSize(best);
+    for (let k = 1; k < own.length; k++) {
+      const size = setSize(own[k]!);
+      if (size < bestSize) {
+        best = own[k]!;
+        bestSize = size;
+      }
+    }
     for (let w = 0; w < words; w++) union[w]! |= best[w]!;
   }
   return [union];
@@ -362,7 +373,9 @@ function lastChars(node: Node): CharSet | undefined {
     case 'gap':
       return undefined;
     case 'seq': {
-      const item = [...node.items].reverse().find((it) => it.node.kind !== 'empty');
+      let k = node.items.length - 1;
+      while (k >= 0 && node.items[k]!.node.kind === 'empty') k--;
+      const item = node.items[k];
       return item && item.min >= 1 ? lastChars(item.node) : undefined;
     }
     case 'alt':
@@ -381,7 +394,11 @@ function unionChars(sets: Array<CharSet | undefined>): CharSet | undefined {
 
 function members(set: CharSet): number[] {
   const out: number[] = [];
-  for (let c = 0; c <= NON_ASCII; c++) if ((set[c >> 5]! & (1 << (c & 31))) !== 0) out.push(c);
+  for (let w = 0; w < WORDS; w++) {
+    const word = set[w]!;
+    if (word === 0) continue;
+    for (let bit = 0; bit < 32; bit++) if ((word & (1 << bit)) !== 0) out.push(w * 32 + bit);
+  }
   return out;
 }
 
@@ -405,11 +422,11 @@ function requiredPairs(node: Node): PairSet[] {
         const b = items[i + 1]!;
         if (a.min < 1 || b.min < 1) continue;
         const left = lastChars(a.node);
+        if (!left) continue;
         const right = firstChars(b.node);
-        if (!left || !right) continue;
+        if (!right || setSize(left) * setSize(right) > MAX_PAIRS) continue;
         const ls = members(left);
         const rs = members(right);
-        if (ls.length * rs.length > MAX_PAIRS) continue;
         const set = new Int32Array(PAIR_WORDS);
         for (const x of ls) {
           for (const y of rs) {
