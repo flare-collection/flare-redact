@@ -67,7 +67,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
   value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
 - 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 40 KB gzipped `flare-redact/lite` for the browser.
+  `import` or `require`, and a 41 KB gzipped `flare-redact/lite` for the browser.
 - 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
   spec and pass the same conformance suite.
 
