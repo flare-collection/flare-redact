@@ -3,6 +3,7 @@ import { hmacFingerprint } from './crypto.js';
 import { pseudonymize, surrogate } from './transforms.js';
 import { isSensitiveKeyName } from './i18n.js';
 import { normalizeKeyName, prefilterPattern } from './fold.js';
+import { BoundsIndex, mayMatch, regexBounds, type RegexBounds } from './regex-bounds.js';
 import { buildTermsDetector, type TermSpec } from './terms.js';
 import { secretProbability } from './ml.js';
 import type { EntityLabel, EntityOptions } from './entities.js';
@@ -192,7 +193,48 @@ function requireEntities(): EntitySupport {
   return support;
 }
 
+/**
+ * The detector list a plain option set (no own detectors, custom detectors or
+ * terms) resolves to, kept so that one-off calls such as `redact(text)` get the
+ * same array back each time and so reuse its scan plan instead of building a
+ * new one per call. The key holds every option the list depends on; an entry
+ * is only used while the built-in list and entity support are the same.
+ */
+const resolvedLists = new Map<string, { base: Detector[]; list: Detector[] }>();
+const RESOLVED_LISTS_LIMIT = 64;
+
+function stringsOnly(list: unknown): boolean {
+  return list === undefined || (Array.isArray(list) && list.every((e) => typeof e === 'string'));
+}
+
+function resolvedKey(opts: RedactOptions): string | undefined {
+  if (opts.detectors !== undefined || opts.custom !== undefined || opts.terms !== undefined) return undefined;
+  if (opts.preset !== undefined && typeof opts.preset !== 'string') return undefined;
+  if (!stringsOnly(opts.enable) || !stringsOnly(opts.disable) || !stringsOnly(opts.only)) return undefined;
+  const e = opts.entities;
+  let entities: unknown = e;
+  if (e !== undefined && typeof e !== 'boolean') {
+    if (typeof e !== 'object' || e === null) return undefined;
+    const labels = e.labels;
+    if (!stringsOnly(labels)) return undefined;
+    entities = labels ?? '*';
+  }
+  return JSON.stringify([opts.preset ?? null, opts.enable ?? null, opts.disable ?? null, opts.only ?? null, entities ?? null]);
+}
+
 export function resolveDetectors(opts: RedactOptions): Detector[] {
+  const key = resolvedKey(opts);
+  if (key === undefined) return resolveFresh(opts);
+  const base = defaultDetectors();
+  const cached = resolvedLists.get(key);
+  if (cached && cached.base === base) return cached.list;
+  const list = resolveFresh(opts);
+  if (resolvedLists.size >= RESOLVED_LISTS_LIMIT) resolvedLists.clear();
+  resolvedLists.set(key, { base, list });
+  return list;
+}
+
+function resolveFresh(opts: RedactOptions): Detector[] {
   const base = opts.detectors ?? defaultDetectors();
   const all = opts.custom?.length ? [...base, ...opts.custom] : base;
   if (!entitySupport()) {
@@ -332,19 +374,81 @@ interface PlanEntry {
   det: Detector;
   re: RegExp;
   prefilter: RegExp | undefined;
+  /**
+   * What a string must have for the pattern to match it (regex-bounds.ts).
+   * Worked out together with the plan's gate, so undefined until then.
+   */
+  bounds: RegexBounds | undefined;
+  /** Its position in the plan, for BoundsIndex. */
+  index: number;
 }
 
 interface ScanPlan {
   support: EntitySupport | undefined;
   regex: PlanEntry[];
   entity: Detector[];
+  /**
+   * For a short string, the entries whose pattern can match a string that
+   * long, in plan order: `byLength[n]` is for strings of length n. Built on
+   * first use, so log values like `POST` or `pro` check almost nothing.
+   */
+  byLength: Array<PlanEntry[] | undefined>;
+  /**
+   * Finds the entries a string may match without testing each. Built once the
+   * plan has scanned GATE_AFTER strings (see gateOf), so a process that only
+   * redacts a few strings does not pay for building it.
+   */
+  gate: BoundsIndex | undefined;
+  /** Strings scanned with this plan while it had no gate. */
+  uses: number;
+}
+
+/** Strings up to this length use a pre-filtered entry list. */
+const BY_LENGTH_LIMIT = 64;
+/** With more entries than this to check, the index picks the candidates. */
+const GATE_INDEX_FROM = 12;
+/**
+ * The plan's gate is built when it scans its this-many-th string. Working out
+ * the bounds of every pattern takes a few milliseconds in a cold process, more
+ * than a handful of strings would save; without the gate every pattern is
+ * tested, as before 1.15.2, and the findings are the same either way.
+ */
+const GATE_AFTER = 16;
+
+function gateOf(plan: ScanPlan): BoundsIndex | undefined {
+  if (plan.gate) return plan.gate;
+  if (++plan.uses < GATE_AFTER) return undefined;
+  for (const entry of plan.regex) entry.bounds = boundsOf(entry.det.pattern);
+  plan.gate = new BoundsIndex(plan.regex.map((entry) => entry.bounds!));
+  return plan.gate;
+}
+
+function entriesFor(plan: ScanPlan, length: number): readonly PlanEntry[] {
+  if (length > BY_LENGTH_LIMIT) return plan.regex;
+  let list = plan.byLength[length];
+  if (!list) {
+    list = plan.regex.filter((entry) => entry.bounds!.minLength <= length);
+    plan.byLength[length] = list;
+  }
+  return list;
 }
 
 const scanPlans = new WeakMap<readonly Detector[], ScanPlan>();
+const bounds = new WeakMap<RegExp, RegexBounds>();
+
+function boundsOf(pattern: RegExp): RegexBounds {
+  let b = bounds.get(pattern);
+  if (!b) {
+    b = regexBounds(pattern);
+    bounds.set(pattern, b);
+  }
+  return b;
+}
 
 /**
  * Everything scanString needs per detector, worked out once per detector list
- * instead of once per string: the compiled scan pattern, the prefilter and
+ * instead of once per string: the compiled scan pattern, the prefilter, the
+ * bounds that let a string skip the pattern (regex-bounds.ts) and
  * whether entity recognition handles it. A compiled policy keeps its list, so
  * this runs once per policy.
  */
@@ -352,11 +456,15 @@ function scanPlan(dets: readonly Detector[]): ScanPlan {
   const support = entitySupport();
   const cached = scanPlans.get(dets);
   if (cached && cached.support === support) return cached;
-  const plan: ScanPlan = { support, regex: [], entity: [] };
+  const regex: PlanEntry[] = [];
+  const entity: Detector[] = [];
   for (const det of dets) {
-    if (support?.isEntityDetector(det)) plan.entity.push(det);
-    else plan.regex.push({ det, re: scanPattern(det), prefilter: prefilterOf(det) });
+    if (support?.isEntityDetector(det)) entity.push(det);
+    else {
+      regex.push({ det, re: scanPattern(det), prefilter: prefilterOf(det), bounds: undefined, index: regex.length });
+    }
   }
+  const plan: ScanPlan = { support, regex, entity, byLength: [], gate: undefined, uses: 0 };
   scanPlans.set(dets, plan);
   return plan;
 }
@@ -378,45 +486,67 @@ export function scanString(
   const plan = scanPlan(dets);
   const entities = plan.support;
   const entityDetectors = plan.entity.length ? plan.entity : undefined;
-  for (const { det, re, prefilter } of plan.regex) {
-    if (prefilter && !prefilter.test(subject)) continue;
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(subject)) !== null) {
-      if (m.index === re.lastIndex) re.lastIndex++;
-      const captured = det.capture === undefined ? m[0] : m[det.capture];
-      const normalizedValue = captured ?? '';
-      if (!normalizedValue) continue;
-      const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
-      if (relativeStart < 0) continue;
-      const normalizedStart = m.index + relativeStart;
-      const normalizedEnd = normalizedStart + normalizedValue.length;
-      if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
-      if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
-      if (det.validate && !det.validate(normalizedValue)) continue;
-      const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
-      const end = normalized.sourceIndex
-        ? (normalized.sourceIndex[normalizedEnd - 1] ?? (normalizedEnd - 1)) + 1
-        : normalizedEnd;
-      const value = text.slice(start, end);
-      if (allow(value) || (value !== normalizedValue && allow(normalizedValue))) continue;
-      const confidence = scoreConfidence(det, text, start, end, opts);
-      if (confidence < (opts.minConfidence ?? 0)) continue;
-      hits.push({
-        detector: det.id,
-        label: det.label,
-        why: det.why,
-        value,
-        start,
-        end,
-        risk: detectorRisk(det),
-        confidence,
-        det,
-      });
-      if (hits.length > maxFindings) {
-        throw new RedactionLimitError(`Finding count exceeds the configured limit of ${maxFindings}.`);
+  // Only the detectors that could match: entriesFor drops those whose
+  // shortest match is longer than the subject, and the scan profile (the
+  // subject's characters and character pairs, plus the index's candidates
+  // when many remain) drops those that need something the subject lacks.
+  // The profile is reused across strings, so it is handed back in `finally`.
+  const gate = gateOf(plan);
+  const entries = gate ? entriesFor(plan, subject.length) : plan.regex;
+  const scan = gate && entries.length ? gate.begin(subject, entries.length > GATE_INDEX_FROM) : undefined;
+  try {
+    for (let k = 0; k < entries.length; k++) {
+      const { det, re, prefilter, bounds, index } = entries[k]!;
+      if (scan) {
+        if (scan.marks && scan.marks[index] === 0) continue;
+        if (!mayMatch(bounds!, scan)) continue;
+      }
+      if (prefilter && !prefilter.test(subject)) continue;
+      // The position lives here, not only in re.lastIndex: a validate callback
+      // may scan with the same policy, which reuses `re`.
+      let from = 0;
+      for (;;) {
+        re.lastIndex = from;
+        const m = re.exec(subject);
+        if (m === null) break;
+        if (m.index === re.lastIndex) re.lastIndex++;
+        from = re.lastIndex;
+        const captured = det.capture === undefined ? m[0] : m[det.capture];
+        const normalizedValue = captured ?? '';
+        if (!normalizedValue) continue;
+        const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
+        if (relativeStart < 0) continue;
+        const normalizedStart = m.index + relativeStart;
+        const normalizedEnd = normalizedStart + normalizedValue.length;
+        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
+        if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
+        if (det.validate && !det.validate(normalizedValue)) continue;
+        const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
+        const end = normalized.sourceIndex
+          ? (normalized.sourceIndex[normalizedEnd - 1] ?? (normalizedEnd - 1)) + 1
+          : normalizedEnd;
+        const value = text.slice(start, end);
+        if (allow(value) || (value !== normalizedValue && allow(normalizedValue))) continue;
+        const confidence = scoreConfidence(det, text, start, end, opts);
+        if (confidence < (opts.minConfidence ?? 0)) continue;
+        hits.push({
+          detector: det.id,
+          label: det.label,
+          why: det.why,
+          value,
+          start,
+          end,
+          risk: detectorRisk(det),
+          confidence,
+          det,
+        });
+        if (hits.length > maxFindings) {
+          throw new RedactionLimitError(`Finding count exceeds the configured limit of ${maxFindings}.`);
+        }
       }
     }
+  } finally {
+    if (scan) gate!.end(scan);
   }
 
   if (opts.semanticProvider) {

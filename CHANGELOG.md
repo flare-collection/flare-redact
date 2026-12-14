@@ -1,5 +1,69 @@
 # Changelog
 
+## 1.15.2 (2026-12-14)
+
+### Faster scanning, same results (JavaScript)
+
+Every string was run against every detector's pattern, about a hundred regex
+calls even for `POST` or `pro`. The scan now skips a pattern when the string
+cannot hold a match, worked out once per pattern from the pattern itself:
+
+- **Length:** the shortest text the pattern can match. A three-letter value
+  skips almost every detector.
+- **Characters:** a set of characters every match needs one of. `[:=]` for an
+  assignment, `@` for an email.
+- **Pairs:** two characters side by side that every match needs, such as
+  `p_` in a GitHub token. Prose has every letter, but rarely the pair, so a
+  log message now runs 5 to 8 patterns instead of about 40.
+
+A detector is only skipped when no match is possible, so findings and output
+are the same as 1.15.1. Both versions were run on the conformance cases, all
+5,596 Gretel PII documents, the secrets corpus as lines and as objects, and
+40,000 slices of them, under ten policies (defaults, `logs`, `llm`, `gdpr`,
+`strict`, label and hash modes, `only`, entities, a confidence floor), through
+compiled policies and one-off calls: 918,608 comparisons, no difference. The
+72 hostile inputs in `bench/adversarial-runtime.mjs` give the same findings in
+the same time. Every built-in pattern, and 8,000 random patterns on 64,000
+random strings, are tested against their own bounds.
+
+Two costs are kept out of the way:
+
+- **One-off calls** such as `redact(text, { preset: 'llm' })` get the same
+  detector list back for the same options, so they reuse its scan plan
+  instead of building one per call. Lists with your own detectors, custom
+  detectors or `terms` are not kept.
+- **Cold start:** the bounds are worked out when a plan reaches its 16th
+  string. A process that redacts a few strings tests every pattern, as
+  before, and its first call takes as long as in 1.15.1.
+
+Also faster: plain objects skip the class checks in the object walk, and the
+answer for a key name is remembered (bounded at 4,096 keys).
+
+| Workload | 1.15.1 | 1.15.2 |
+|---|---|---|
+| The log record from `bench/object-redactors.mjs`, compiled policy | 48.5 µs | 15.7 µs |
+| The same record, `redact(record)` each time | 62.1 µs | 16.7 µs |
+| 400 Gretel PII documents, defaults | 31.2 ms | 17.2 ms |
+| 400 Gretel PII documents, `logs` | 33.3 ms | 19.1 ms |
+| 400 Gretel PII documents, `llm` | 183.5 ms | 153.8 ms |
+| First `redact()` in a fresh process | 5 to 6.5 ms | 5 to 7 ms |
+
+Node 22.23 on an Apple A18 Pro; old and new run in turn in one process, each
+figure the fastest of 15 rounds. The `llm` preset gains less: most of its
+time goes to entity recognition, which this release does not change.
+
+### Fixed: a scan started from a detector callback (JavaScript)
+
+A custom detector whose `validate` function called
+`redact` or `scan` with the same policy reset the position of the outer scan
+in the shared pattern. The outer scan then found the same match again until
+it hit `maxFindings`. The scan now keeps its own position.
+
+The browser bundles grow by about 4 KB gzipped for the pattern analysis:
+`flare-redact/lite` is now about 41 KB and the full build about 70 KB.
+
+Other engines are unchanged; their version moves to 1.15.2 with the pack.
+
 ## 1.15.1 (2026-12-08)
 
 ### Fixed: percent-encoded secrets in URLs (all six engines)
