@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.15.2#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.16.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.15.2" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.16.0" }
 ```
 
 ```python
@@ -621,6 +621,20 @@ The same value gets the same placeholder inside one vault, so references survive
 the round trip. Default placeholders include 96 random bits instead of a global
 sequence number. Human-readable `[EMAIL_1]` counters remain available through
 `createVault({ placeholderStyle: 'readable' })` for trusted local workflows.
+
+To keep placeholders the same across vaults, pass a secret as
+`placeholderKey`. Each placeholder is then an HMAC of the value, so a
+conversation you redact again on every turn of an agent produces the same text
+each time, which keeps an LLM provider's prompt cache working. Each vault still
+restores only the values it redacted itself:
+
+```ts
+const key = process.env.FLARE_PLACEHOLDER_KEY; // a long random secret
+createVault({ placeholderKey: key }).redact('mail ada@example.com');
+// 'mail [FR_EMAIL_3c91…]', the same from every vault with this key
+```
+
+The gateway does this by default, with one key per caller credential.
 
 When a string being restored is a JSON object or array, such as tool-call
 arguments or JSON-mode output, each original goes back JSON-escaped. The text
@@ -1418,7 +1432,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.15.2
+    rev: v1.16.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1483,7 +1497,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.15.2 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.16.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and

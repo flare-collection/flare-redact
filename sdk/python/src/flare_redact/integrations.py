@@ -17,6 +17,8 @@ this package stays dependency-free and keeps working across client versions.
 
 from __future__ import annotations
 
+import secrets
+
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Set, Tuple, Union
 
 from .engine import Options
@@ -147,6 +149,22 @@ def _anthropic_fields(json_output: bool) -> Callable[[Any], List[Field]]:
     return fields
 
 
+def _per_call_overrides(overrides: Dict[str, Any]) -> Dict[str, Any]:
+    """Vault settings for a wrapper that makes one vault per call.
+
+    Unless the caller chose placeholders or passed ``stable_placeholders=False``,
+    every vault gets one random ``placeholder_key``, drawn here once, so a
+    conversation resent on every call keeps its placeholders and the provider's
+    prompt cache.
+    """
+    out = dict(overrides)
+    stable = out.pop("stable_placeholders", True)
+    chose = "placeholder" in out or "placeholder_key" in out or out.get("placeholder_style") == "readable"
+    if stable and not chose:
+        out["placeholder_key"] = secrets.token_bytes(32)
+    return out
+
+
 def wrap_openai(client: Any, options: Union[Options, Mapping[str, Any], None] = None, **overrides: Any) -> Any:
     """Redact prompts and restore replies for an OpenAI-compatible client.
 
@@ -160,6 +178,7 @@ def wrap_openai(client: Any, options: Union[Options, Mapping[str, Any], None] = 
         return client
 
     original = completions.create
+    overrides = _per_call_overrides(overrides)
 
     def create(*args: Any, **kwargs: Any) -> Any:
         vault = Vault(options, **overrides)
@@ -187,6 +206,7 @@ def wrap_anthropic(client: Any, options: Union[Options, Mapping[str, Any], None]
         return client
 
     original = messages.create
+    overrides = _per_call_overrides(overrides)
 
     def create(*args: Any, **kwargs: Any) -> Any:
         vault = Vault(options, **overrides)

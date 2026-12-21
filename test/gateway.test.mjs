@@ -915,3 +915,69 @@ test('body paths select exactly what they name', () => {
   assert.deepEqual(out, { messages: [{ content: 'X' }, { content: 'X' }], model: 'm' });
   assert.equal(transformAtPaths(value, [parsePath('missing.path')], () => 'X'), value, 'a missing path is a no-op');
 });
+
+test('stable placeholders: a resent conversation reaches the upstream unchanged', async () => {
+  // An agent resends the whole conversation every turn. If the placeholders
+  // changed per request, the prompt prefix would change too and the
+  // provider's prompt cache would miss on every turn.
+  const seen = [];
+  const upstream = await startUpstream(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    seen.push({ body: Buffer.concat(chunks).toString('utf8'), auth: req.headers['x-api-key'] });
+    const body = JSON.parse(seen.at(-1).body);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ answer: `noted ${body.messages[0].content.split(' ').pop()}` }));
+  });
+  const send = (base, key, messages) => fetch(`${base}/v1/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ messages }),
+  }).then((r) => r.json());
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin }, async (base) => {
+      const first = [{ role: 'user', content: 'mail ada@example.com' }];
+      const a = await send(base, 'sk-caller-one', first);
+      assert.equal(a.answer, 'noted ada@example.com', 'the response is still restored');
+      const b = await send(base, 'sk-caller-one', [...first, { role: 'assistant', content: a.answer }, { role: 'user', content: 'and bob@example.com' }]);
+      assert.equal(b.answer, 'noted ada@example.com');
+      const ph = (s) => s.match(/\[FR_EMAIL_[0-9a-f]{24}\]/g);
+      const [p1] = ph(seen[0].body);
+      const p2 = ph(seen[1].body);
+      assert.deepEqual(p2.slice(0, 2), [p1, p1], 'the same value keeps its placeholder across requests and turns');
+      assert.notEqual(p2[2], p1, 'a different value gets a different placeholder');
+      assert.ok(seen[1].body.startsWith(seen[0].body.slice(0, seen[0].body.indexOf(p1) + p1.length)), 'the resent prefix is byte for byte the same');
+      assert.ok(!seen.some((s) => s.body.includes('@example.com')));
+      // Another caller credential gets other placeholders for the same value.
+      await send(base, 'sk-caller-two', first);
+      assert.notEqual(ph(seen[2].body)[0], p1);
+    });
+    // A configured key keeps placeholders across gateway restarts; turning
+    // stable placeholders off gives fresh ones per request.
+    const key = 'k'.repeat(32);
+    let fixed;
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, placeholders: { key } }, async (base) => {
+      await send(base, 'sk-caller-one', [{ role: 'user', content: 'mail ada@example.com' }]);
+      fixed = seen.at(-1).body;
+    });
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, placeholders: { key } }, async (base) => {
+      await send(base, 'sk-caller-one', [{ role: 'user', content: 'mail ada@example.com' }]);
+      assert.equal(seen.at(-1).body, fixed);
+    });
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, placeholders: { stable: false } }, async (base) => {
+      await send(base, 'sk-caller-one', [{ role: 'user', content: 'mail ada@example.com' }]);
+      await send(base, 'sk-caller-one', [{ role: 'user', content: 'mail ada@example.com' }]);
+      assert.notEqual(seen.at(-1).body, seen.at(-2).body);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('placeholder settings are validated and read from the environment', () => {
+  assert.throws(() => resolveConfig({ upstream: 'http://127.0.0.1:1', placeholders: { key: 'short' } }), GatewayConfigError);
+  assert.throws(() => resolveConfig({ upstream: 'http://127.0.0.1:1', placeholders: { stable: 'yes' } }), GatewayConfigError);
+  assert.deepEqual(resolveConfig({ upstream: 'http://127.0.0.1:1' }).placeholders, { stable: true });
+  const env = configFromEnv({ FLARE_GATEWAY_STABLE_PLACEHOLDERS: 'false', FLARE_GATEWAY_PLACEHOLDER_KEY: 'x'.repeat(16) });
+  assert.deepEqual(env.placeholders, { stable: false, key: 'x'.repeat(16) });
+});

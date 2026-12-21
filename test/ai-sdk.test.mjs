@@ -286,3 +286,17 @@ test('the middleware declares the versions the AI SDK 5, 6 and 7 look for', () =
   assert.equal(middleware.middlewareVersion, 'v2');
   for (const hook of ['transformParams', 'wrapGenerate', 'wrapStream']) assert.equal(typeof middleware[hook], 'function');
 });
+
+test('the middleware keeps placeholders across calls unless told not to', async () => {
+  const seen = [];
+  const model = { doGenerate: async (params) => { seen.push(JSON.stringify(params.prompt)); return { content: [], finishReason: 'stop', usage: {}, warnings: [] }; } };
+  const params = () => ({ prompt: [{ role: 'user', content: [{ type: 'text', text: `Bill ${EMAIL}` }] }] });
+  const stable = wrap(model, flareRedactMiddleware());
+  await stable.doGenerate(params());
+  await stable.doGenerate(params());
+  assert.equal(seen[1], seen[0]);
+  const fresh = wrap(model, flareRedactMiddleware({ stablePlaceholders: false }));
+  await fresh.doGenerate(params());
+  await fresh.doGenerate(params());
+  assert.notEqual(seen[3], seen[2]);
+});

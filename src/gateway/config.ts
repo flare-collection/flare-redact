@@ -91,6 +91,16 @@ export interface GatewayConfig {
   auditFindings: boolean;
   metrics: boolean;
   log: 'silent' | 'info' | 'debug';
+  /**
+   * Placeholders on proxy routes. With `stable` (the default) a value gets the
+   * same placeholder in every request from the same caller, so an agent that
+   * resends its conversation each turn sends the same text, the provider's
+   * prompt cache keeps working, and the model sees one token per value. The
+   * token is an HMAC keyed by `key` and the caller's credential header;
+   * without a `key` the gateway draws one at start, so tokens change when it
+   * restarts. Each request still restores only the values it sent.
+   */
+  placeholders: { stable: boolean; key?: string };
 }
 
 export class GatewayConfigError extends Error {
@@ -112,6 +122,7 @@ const DEFAULTS: GatewayConfig = {
   auditFindings: true,
   metrics: true,
   log: 'info',
+  placeholders: { stable: true },
 };
 
 /** The longest delay a Node timer keeps: a larger one fires at once. */
@@ -140,6 +151,7 @@ export interface RawConfig {
   auditFindings?: boolean;
   metrics?: boolean;
   log?: GatewayConfig['log'];
+  placeholders?: Partial<GatewayConfig['placeholders']>;
 }
 
 function normaliseUpstream(value: string, where: string): string {
@@ -315,6 +327,10 @@ export function configFromEnv(env: NodeJS.ProcessEnv): RawConfig {
   if (env.FLARE_GATEWAY_LOG) raw.log = env.FLARE_GATEWAY_LOG as GatewayConfig['log'];
   if (env.FLARE_GATEWAY_METRICS === 'false') raw.metrics = false;
   if (env.FLARE_GATEWAY_AUDIT_FINDINGS === 'false') raw.auditFindings = false;
+  const placeholders: Partial<GatewayConfig['placeholders']> = {};
+  if (env.FLARE_GATEWAY_STABLE_PLACEHOLDERS === 'false') placeholders.stable = false;
+  if (env.FLARE_GATEWAY_PLACEHOLDER_KEY) placeholders.key = env.FLARE_GATEWAY_PLACEHOLDER_KEY;
+  if (Object.keys(placeholders).length) raw.placeholders = placeholders;
   return raw;
 }
 
@@ -325,6 +341,7 @@ function mergeRaw(base: RawConfig, override: RawConfig): RawConfig {
     listen: { ...base.listen, ...override.listen },
     policy: { ...base.policy, ...override.policy },
     sessions: { ...base.sessions, ...override.sessions },
+    placeholders: { ...base.placeholders, ...override.placeholders },
     agentFlow: {
       ...base.agentFlow,
       ...override.agentFlow,
@@ -436,6 +453,7 @@ export function resolveConfig(...layers: Array<RawConfig | undefined>): GatewayC
     auditFindings: raw.auditFindings ?? DEFAULTS.auditFindings,
     metrics: raw.metrics ?? DEFAULTS.metrics,
     log,
+    placeholders: resolvePlaceholders(raw.placeholders),
   };
 }
 
@@ -452,4 +470,14 @@ export function upstreamUrl(route: RouteConfig, pathname: string, search: string
   const remainder = route.stripPrefix && route.prefix !== '/' ? pathname.slice(route.prefix.length) : pathname;
   const path = remainder.startsWith('/') ? remainder : `/${remainder}`;
   return `${route.upstream}${path}${search}`;
+}
+
+function resolvePlaceholders(raw: RawConfig['placeholders']): GatewayConfig['placeholders'] {
+  const stable = raw?.stable ?? DEFAULTS.placeholders.stable;
+  if (typeof stable !== 'boolean') throw new GatewayConfigError('placeholders.stable must be true or false');
+  const key = raw?.key;
+  if (key !== undefined && (typeof key !== 'string' || key.length < 16)) {
+    throw new GatewayConfigError('placeholders.key must be a string of at least 16 characters');
+  }
+  return key === undefined ? { stable } : { stable, key };
 }
