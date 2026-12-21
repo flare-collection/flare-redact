@@ -205,3 +205,36 @@ test('wrapOpenAI wraps Chat Completions and Responses once each', async () => {
   assert.equal(calls, 2);
   assert.throws(() => wrapOpenAI({ chat: {} }), /responses\.create/);
 });
+
+test('wrapped clients keep placeholders across calls, so the prompt cache holds', async () => {
+  // A chat app resends the conversation on every call. Fresh placeholders per
+  // call would change the prompt prefix and miss the provider's prompt cache.
+  const seen = [];
+  const anthropic = () => ({ messages: { create: async (params) => { seen.push(JSON.stringify(params)); return { content: [] }; } } });
+  const turn = { model: 'claude-x', system: `admin is ${EMAIL}`, messages: [{ role: 'user', content: `ping ${EMAIL}` }] };
+  const a = wrapAnthropic(anthropic());
+  await a.messages.create(turn);
+  await a.messages.create(turn);
+  assert.equal(seen[1], seen[0], 'the same call sends the same text');
+  assert.match(seen[0], /\[FR_EMAIL_[0-9a-f]{24}\]/);
+  // Another wrapped client draws its own key.
+  await wrapAnthropic(anthropic()).messages.create(turn);
+  assert.notEqual(seen[2], seen[0]);
+  // Turned off, every call gets fresh placeholders.
+  const off = wrapAnthropic(anthropic(), { stablePlaceholders: false });
+  await off.messages.create(turn);
+  await off.messages.create(turn);
+  assert.notEqual(seen[4], seen[3]);
+  // A key of your own is used as given, across clients and restarts.
+  const key = 'k'.repeat(32);
+  await wrapAnthropic(anthropic(), { placeholderKey: key }).messages.create(turn);
+  await wrapAnthropic(anthropic(), { placeholderKey: key }).messages.create(turn);
+  assert.equal(seen[6], seen[5]);
+
+  const sent = [];
+  const openai = wrapOpenAI({ chat: { completions: { create: async (params) => { sent.push(JSON.stringify(params)); return { choices: [] }; } } } });
+  const chat = { model: 'gpt-x', messages: [{ role: 'user', content: `ping ${EMAIL}` }] };
+  await openai.chat.completions.create(chat);
+  await openai.chat.completions.create(chat);
+  assert.equal(sent[1], sent[0]);
+});

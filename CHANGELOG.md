@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.16.0 (2026-12-22)
+
+### Placeholders that keep the prompt cache working
+
+A chat app or coding agent sends the whole conversation again on every call.
+The gateway, `wrapOpenAI`, `wrapAnthropic` and `flareRedactMiddleware` made a
+fresh vault, and so fresh random placeholders, for each call. The resent
+prefix changed every time and the provider's prompt cache missed on every turn:
+a three-turn Claude Code task cost $0.50 through the 1.15.2 gateway against
+$0.21 with no gateway at all. Through 1.16.0 it cost $0.19.
+
+- **Keyed placeholders.** `createVault({ placeholderKey })` (Python:
+  `Vault(placeholder_key=...)`) mints `[FR_EMAIL_<24 hex>]` from an HMAC of
+  the value instead of random bytes, so every vault with the same key gives a
+  value the same placeholder. Each vault still restores only the values it
+  redacted. SPEC section 11 defines it, with a test vector both engines pass.
+- **The gateway** derives a key per caller from a secret and the credential
+  header (`Authorization`, `x-api-key`, `api-key`, `x-goog-api-key`), so two
+  callers never share placeholders. The secret is drawn at start; set
+  `placeholders.key` or `FLARE_GATEWAY_PLACEHOLDER_KEY` to keep it across
+  restarts and replicas, or `FLARE_GATEWAY_STABLE_PLACEHOLDERS=false` for the
+  old behaviour.
+- **`wrapOpenAI`, `wrapAnthropic`, `flareRedactMiddleware`** and the Python
+  `wrap_openai` / `wrap_anthropic` draw one key per wrapped client. Pass
+  `stablePlaceholders: false` (`stable_placeholders=False`) for fresh
+  placeholders per call, or your own `placeholderKey` to share them across
+  processes.
+
+The trade-off: the provider can tell that two calls from one caller mention
+the same value, though not which value. Within one call that was already true.
+
+### Docs
+
+- README: running Claude Code or Codex through the gateway.
+
 ## 1.15.2 (2026-12-14)
 
 ### Faster scanning, same results (JavaScript)

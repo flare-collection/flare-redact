@@ -545,6 +545,14 @@ model without sending the data" work.
   the bytes drawn from a cryptographically secure generator.
   They carry no counter, so an observer cannot tell how many distinct values a
   session has seen or which appeared first.
+- **Keyed** placeholders are opaque placeholders whose 12 bytes are the first
+  12 bytes of `HMAC-SHA256(key, detector_id + U+0000 + value)` over UTF-8, in
+  place of random bytes. The same key gives a value the same placeholder in
+  every vault, so a conversation redacted again on each call keeps its text
+  (and an LLM provider's prompt cache). Each vault still restores only the
+  values it minted. Vector: key `kkkkkkkkkkkkkkkk`, detector `email`, value
+  `ada@example.com` gives `[FR_EMAIL_8e0f42519dbd99760494db05]`. A custom
+  placeholder function or `readable` style takes precedence over a key.
 - `readable` placeholders (`[EMAIL_1]`) are predictable and are for local
   debugging only.
 - Restoration replaces the longest placeholders first, so a placeholder that is a

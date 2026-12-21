@@ -21,7 +21,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { AgentFlowBlockedError, createAgentFlow } from '../agent.js';
@@ -282,10 +282,21 @@ function writeChunk(res: ServerResponse, chunk: Buffer): Promise<void> {
   });
 }
 
+/** Headers that carry the caller's API credential, in the order they are tried. */
+const CREDENTIAL_HEADERS = ['authorization', 'x-api-key', 'api-key', 'x-goog-api-key'] as const;
+
 export function createGateway(config: GatewayConfig): Gateway {
   const logger: Logger = createLogger(config.log);
   const metrics = new Metrics();
   const sessions = new SessionStore(config.sessions);
+  // Stable placeholders: one secret per gateway, and from it one key per
+  // caller credential, so two callers never share placeholders.
+  const placeholderSecret = config.placeholders.key ?? randomBytes(32).toString('hex');
+  const placeholderKeyFor = (req: IncomingMessage): string => {
+    const credential = CREDENTIAL_HEADERS.map((name) => req.headers[name]).find((value) => value !== undefined);
+    const text = Array.isArray(credential) ? credential.join(',') : (credential ?? '');
+    return createHmac('sha256', placeholderSecret).update(`flare-redact gateway placeholders\u0000${text}`).digest('hex');
+  };
   const flows = new AgentFlowStore({
     ttlMs: config.agentFlow.ttlMs,
     max: config.agentFlow.max,
@@ -558,8 +569,12 @@ export function createGateway(config: GatewayConfig): Gateway {
     metrics.bytesIn += raw.length;
 
     const contentType = String(req.headers['content-type'] ?? '');
-    // One vault per request: placeholders must not leak between callers.
-    const vault: Vault | undefined = route.response.enabled ? createVault(options) : undefined;
+    // One vault per request: it restores only the values this request sent.
+    // With stable placeholders its tokens are keyed per caller (see above).
+    const stable = config.placeholders.stable;
+    const vault: Vault | undefined = route.response.enabled
+      ? createVault(stable ? { ...options, placeholderKey: placeholderKeyFor(req) } : options)
+      : undefined;
 
     let body: Buffer = raw;
     let findings: readonly Finding[] = [];

@@ -41,6 +41,7 @@
   ],
 
   "sessions": { "ttlMs": 1800000, "max": 10000 },
+  "placeholders": { "stable": true },
   "agentFlow": {
     "enabled": true,
     "ttlMs": 1800000,

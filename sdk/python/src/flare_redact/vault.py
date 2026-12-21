@@ -13,6 +13,8 @@ the conversation involves.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json as _json
 import re
 import secrets
@@ -36,6 +38,12 @@ def _opaque_placeholder(detector_id: str, _index: int) -> str:
 
 def _readable_placeholder(detector_id: str, index: int) -> str:
     return f"[{detector_id.upper()}_{index}]"
+
+
+def _keyed_token(key: bytes, detector_id: str, value: str) -> str:
+    """The same 24 hex digits as a random placeholder, from an HMAC instead (SPEC section 11)."""
+    message = f"{detector_id}\u0000{value}".encode("utf-8")
+    return hmac.new(key, message, hashlib.sha256).digest()[:12].hex()
 
 
 def build_restore(entries: Sequence[Tuple[str, str]]) -> Callable[[str], str]:
@@ -239,7 +247,7 @@ class Vault:
     """
 
     __slots__ = (
-        "options", "_detectors", "_allow", "_match_key", "_format",
+        "options", "_detectors", "_allow", "_match_key", "_format", "_key",
         "_by_value", "_by_placeholder", "_counts",
     )
 
@@ -249,10 +257,21 @@ class Vault:
         *,
         placeholder: Optional[PlaceholderFn] = None,
         placeholder_style: str = "opaque",
+        placeholder_key: Union[str, bytes, None] = None,
         **overrides: Any,
     ) -> None:
+        """``placeholder_key`` makes opaque placeholders deterministic: every vault
+        with the same key gives a value the same placeholder, so a conversation
+        redacted again on each turn keeps its text and the provider's prompt
+        cache. Each vault still restores only the values it redacted."""
         if placeholder_style not in ("opaque", "readable"):
             raise ValueError("placeholder_style must be 'opaque' or 'readable'")
+        if placeholder_key is not None:
+            if isinstance(placeholder_key, str):
+                placeholder_key = placeholder_key.encode("utf-8")
+            if not isinstance(placeholder_key, (bytes, bytearray)) or not placeholder_key:
+                raise TypeError("placeholder_key must be a non-empty str or bytes")
+        self._key: Optional[bytes] = bytes(placeholder_key) if placeholder_key is not None else None
         self.options = Options.coerce(options, **overrides)
         self._detectors = resolve_detectors(self.options)
         self._allow = allow_matcher(self.options)
@@ -272,7 +291,10 @@ class Vault:
             return existing
         index = self._counts.get(detector_id, 0) + 1
         self._counts[detector_id] = index
-        placeholder = self._format(detector_id, index)
+        if self._key is not None and self._format is _opaque_placeholder:
+            placeholder = f"[FR_{detector_id.upper()}_{_keyed_token(self._key, detector_id, value)}]"
+        else:
+            placeholder = self._format(detector_id, index)
         collision = self._by_placeholder.get(placeholder)
         if collision is not None and collision != value:
             raise ValueError(f"Placeholder generator produced a duplicate token for {detector_id}.")

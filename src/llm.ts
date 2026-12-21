@@ -1,4 +1,4 @@
-import { createVault, buildStreamRestore, escapeEntriesForJson, requestsJsonOutput, type Vault, type VaultOptions } from './vault.js';
+import { createVault, buildStreamRestore, escapeEntriesForJson, perCallVaultOptions, requestsJsonOutput, type Vault, type VaultOptions } from './vault.js';
 
 export type { Vault, VaultOptions } from './vault.js';
 export { createVault } from './vault.js';
@@ -43,7 +43,8 @@ function redactFields<P extends Record<string, unknown>>(params: P, vault: Vault
  *
  * Mutates and returns the client.
  */
-export function wrapOpenAI<T extends OpenAILike>(client: T, opts: VaultOptions = {}): T {
+export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOptions = {}): T {
+  const opts = perCallVaultOptions(options);
   const completions = client?.chat?.completions as (OpenAICompletions & Marked) | undefined;
   const responses = client?.responses as (OpenAIResponses & Marked) | undefined;
   const hasCompletions = !!completions && typeof completions.create === 'function';
@@ -202,7 +203,8 @@ async function* wrapOpenAIStream(result: unknown, vault: Vault, jsonContent: boo
  *
  * Mutates and returns the client.
  */
-export function wrapAnthropic<T extends AnthropicLike>(client: T, opts: VaultOptions = {}): T {
+export function wrapAnthropic<T extends AnthropicLike>(client: T, options: VaultOptions = {}): T {
+  const opts = perCallVaultOptions(options);
   const messages = client?.messages as (AnthropicMessages & Marked) | undefined;
   if (!messages || typeof messages.create !== 'function') {
     throw new Error('wrapAnthropic: expected a client with messages.create');

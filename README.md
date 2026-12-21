@@ -147,6 +147,24 @@ from `flare-redact/ai-sdk` ([details](https://github.com/flare-collection/flare-
 Tool calls, MCP messages and agent tool boundaries are covered too: see
 [the guide](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#redact-prompts-before-they-reach-an-llm).
 
+### Coding agents (Claude Code, Codex)
+
+Run the gateway and point the agent at it. Secrets and PII in your files, tool
+output and the agent's own context leave as placeholders and come back as real
+values in its answers and edits:
+
+```bash
+npx flare-redact gateway --upstream https://api.anthropic.com
+ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude
+```
+
+For Codex or any OpenAI-compatible agent, use `--upstream https://api.openai.com`
+and `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`. A value keeps the same
+placeholder on every turn, so the provider's prompt cache keeps working: the
+same three-turn Claude Code task cost $0.21 with no gateway, $0.50 through the
+1.15.2 gateway and $0.19 through 1.16.0
+([details](https://github.com/flare-collection/flare-redact/blob/main/docker/README.md#stable-placeholders-for-agents)).
+
 ### Sentry
 
 ```js

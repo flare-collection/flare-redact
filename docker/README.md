@@ -115,6 +115,28 @@ Events with nothing to restore are passed on byte for byte.
 Turn it off with `--no-restore` when the upstream never echoes the prompt back
 and you would rather save the work.
 
+### Stable placeholders for agents
+
+An agent such as Claude Code or Codex sends the whole conversation again on
+every turn. Each request still gets its own vault, but a value gets the same
+placeholder every time the same caller sends it: the token is an HMAC of the
+value, keyed by a gateway secret and the caller's credential header
+(`Authorization`, `x-api-key`, `api-key` or `x-goog-api-key`). So:
+
+- the resent conversation reaches the vendor byte for byte the same, and the
+  vendor's prompt cache keeps working instead of missing on every turn;
+- the model sees one token per value for the whole conversation, so it can
+  refer back to "the customer at `[FR_EMAIL_9f2c…]`" turns later;
+- two callers with different credentials never get the same placeholder, and a
+  request only restores values it sent itself.
+
+The secret is drawn when the gateway starts. Set `placeholders.key` (or
+`FLARE_GATEWAY_PLACEHOLDER_KEY`, at least 16 characters) to keep placeholders
+across restarts and replicas, or `placeholders.stable: false`
+(`FLARE_GATEWAY_STABLE_PLACEHOLDERS=false`) for fresh random tokens on every
+request. The trade-off: the vendor can tell that two requests from one caller
+mention the same value, though not which value it is.
+
 ## The redaction API
 
 The gateway is also a service the [Python](../sdk/python/README.md) and
@@ -220,6 +242,8 @@ flare-redact gateway --config docker/flare-gateway.example.json --print-config
 | `FLARE_GATEWAY_MAX_BODY_BYTES` | default 8 MiB |
 | `FLARE_GATEWAY_TIMEOUT_MS` | default 120 s |
 | `FLARE_GATEWAY_SESSION_TTL_MS` | default 30 min |
+| `FLARE_GATEWAY_PLACEHOLDER_KEY` | secret for [stable placeholders](#stable-placeholders-for-agents), so they survive restarts |
+| `FLARE_GATEWAY_STABLE_PLACEHOLDERS` | `false` for random placeholders per request |
 | `FLARE_GATEWAY_LOG` | `silent`, `info`, `debug` |
 
 See [`flare-gateway.example.json`](./flare-gateway.example.json) for the full

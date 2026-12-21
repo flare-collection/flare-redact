@@ -15,7 +15,7 @@
  * everything this touches.
  */
 
-import { buildRestore, buildStreamRestore, createVault, escapeEntriesForJson, type IncrementalRestorer, type Vault, type VaultOptions } from './vault.js';
+import { buildRestore, buildStreamRestore, createVault, escapeEntriesForJson, perCallVaultOptions, type IncrementalRestorer, type Vault, type VaultOptions } from './vault.js';
 import type { Session } from './session.js';
 
 export interface FlareRedactMiddlewareOptions extends VaultOptions {
@@ -248,7 +248,8 @@ const wantsJson = (params: unknown): boolean => isObj(params) && isObj(params.re
  * are passed through unchanged. Takes the same options as `wrapOpenAI`.
  */
 export function flareRedactMiddleware(opts: FlareRedactMiddlewareOptions = {}): FlareRedactLanguageModelMiddleware {
-  const { session, ...vaultOptions } = opts;
+  const { session, ...ownOptions } = opts;
+  const vaultOptions = session ? ownOptions : perCallVaultOptions(ownOptions);
   // Fail at setup, not on the first request, when a preset or detector option is wrong.
   if (!session) createVault(vaultOptions);
 

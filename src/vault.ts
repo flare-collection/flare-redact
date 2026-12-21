@@ -8,6 +8,7 @@ import {
 } from './engine.js';
 import { mapGraph, PathHit } from './graph.js';
 import { applyPaths, compilePaths, REMOVE } from './paths.js';
+import { bytesToHex, hmacSha256Bytes } from './crypto.js';
 
 export interface Vault {
   redact<T>(input: T): T;
@@ -20,6 +21,25 @@ export interface VaultOptions extends RedactOptions {
   placeholder?: (detectorId: string, index: number) => string;
   /** Human-readable counters are predictable; use only for trusted local flows. */
   placeholderStyle?: 'opaque' | 'readable';
+  /**
+   * A secret that makes opaque placeholders deterministic: every vault with the
+   * same key gives a value the same placeholder (an HMAC of the detector and
+   * the value), so a conversation sent again turn after turn keeps the same
+   * text and the model sees the same token for the same value. Each vault
+   * still only restores the values it redacted itself. Without a key the
+   * tokens are random. Ignored when `placeholder` is set or the style is
+   * `readable`.
+   */
+  placeholderKey?: string | Uint8Array;
+  /**
+   * For `wrapOpenAI`, `wrapAnthropic` and `flareRedactMiddleware`, which make
+   * a vault per call: with `true` (the default) they draw one random
+   * `placeholderKey` when they are set up, so a conversation resent on every
+   * call keeps its placeholders and the provider's prompt cache. `false`
+   * gives fresh random placeholders on every call. `createVault` itself
+   * ignores it.
+   */
+  stablePlaceholders?: boolean;
   /**
    * The most distinct values the vault may hold. A `redact()` call that would
    * pass it throws a `RedactionLimitError` and adds nothing: the values it had
@@ -38,6 +58,20 @@ export class VaultFullError extends RedactionLimitError {
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/**
+ * The options a wrapper that makes one vault per call should use: unless the
+ * caller chose their own placeholders or turned this off, every vault gets the
+ * same random key, drawn here once.
+ */
+export function perCallVaultOptions(opts: VaultOptions): VaultOptions {
+  if (opts.placeholderKey !== undefined || opts.placeholder || opts.placeholderStyle === 'readable' || opts.stablePlaceholders === false) {
+    return opts;
+  }
+  const provider = globalThis.crypto;
+  if (!provider?.getRandomValues) throw new Error('Web Crypto is required to create opaque vault placeholders.');
+  return { ...opts, placeholderKey: provider.getRandomValues(new Uint8Array(32)) };
+}
+
 function opaqueToken(): string {
   const provider = globalThis.crypto;
   if (!provider?.getRandomValues) throw new Error('Web Crypto is required to create opaque vault placeholders.');
@@ -45,6 +79,11 @@ function opaqueToken(): string {
   let out = '';
   for (const byte of bytes) out += byte.toString(16).padStart(2, '0');
   return out;
+}
+
+/** The same 24 hex digits as opaqueToken, taken from an HMAC instead of chance. */
+function keyedToken(key: string | Uint8Array, detectorId: string, value: string): string {
+  return bytesToHex(hmacSha256Bytes(key, `${detectorId}\u0000${value}`).subarray(0, 12));
 }
 
 /**
@@ -231,9 +270,16 @@ export function createVault(opts: VaultOptions = {}): Vault {
   const allow = allowMatcher(opts);
   const matchKey = keyMatcher(opts);
   const paths = compilePaths(opts.paths);
-  const fmt = opts.placeholder ?? (opts.placeholderStyle === 'readable'
+  const key = opts.placeholderKey;
+  if (key !== undefined && !(typeof key === 'string' ? key.length : key instanceof Uint8Array && key.length)) {
+    throw new TypeError('placeholderKey must be a non-empty string or Uint8Array.');
+  }
+  const own = opts.placeholder;
+  const fmt: (detectorId: string, index: number, value: string) => string = own ? (id, n) => own(id, n) : (opts.placeholderStyle === 'readable'
     ? ((id, n) => `[${id.toUpperCase()}_${n}]`)
-    : ((id) => `[FR_${id.toUpperCase()}_${opaqueToken()}]`));
+    : key !== undefined
+      ? ((id, _n, value) => `[FR_${id.toUpperCase()}_${keyedToken(key, id, value)}]`)
+      : ((id) => `[FR_${id.toUpperCase()}_${opaqueToken()}]`));
 
   const maxEntries = opts.maxEntries ?? Number.POSITIVE_INFINITY;
   if (maxEntries !== Number.POSITIVE_INFINITY && !(Number.isSafeInteger(maxEntries) && maxEntries > 0)) {
@@ -254,7 +300,7 @@ export function createVault(opts: VaultOptions = {}): Vault {
     }
     const n = (counts.get(detId) ?? 0) + 1;
     counts.set(detId, n);
-    const ph = fmt(detId, n);
+    const ph = fmt(detId, n, value);
     const collision = phToOrig.get(ph);
     if (collision !== undefined && collision !== value) {
       throw new Error(`Placeholder generator produced a duplicate token for ${detId}.`);
