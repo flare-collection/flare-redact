@@ -85,10 +85,14 @@ type Detector struct {
 	after     *byteSet
 	// terms replaces regex for the caller-supplied terms detector, whose
 	// boundaries are Unicode-aware and need a lookaround RE2 does not have.
-	terms       *termsMatcher
-	reject      []*regexp.Regexp
-	validators  []func(string) bool
-	mask        func(string) string
+	terms      *termsMatcher
+	reject     []*regexp.Regexp
+	validators []func(string) bool
+	mask       func(string) string
+	// keep splits a match that carries context (password=, a scheme, quotes)
+	// into the text before and after the secret, which every replacement but
+	// the mask keeps (SPEC section 7). Nil when the whole match is the secret.
+	keep        func(string) (prefix, suffix string, ok bool)
 	ctxPositive *regexp.Regexp
 	ctxNegative *regexp.Regexp
 	ctxWindow   int
@@ -360,6 +364,36 @@ func floatField(spec map[string]interface{}, name string, fallback float64) floa
 	return fallback
 }
 
+// buildKeep compiles the context a replace mask marked context keeps: group 1
+// before the secret and group 2 after it (SPEC section 7).
+func buildKeep(spec map[string]interface{}, where string) (func(string) (string, string, bool), error) {
+	if flag, ok := spec["context"].(bool); !ok || !flag {
+		return nil, fmt.Errorf("%s: mask.context must be true when set", where)
+	}
+	replacement := stringField(spec, "replacement")
+	if stringField(spec, "type") != "replace" || (replacement != "$1***" && replacement != "$1***$2") {
+		return nil, fmt.Errorf("%s: mask.context needs a replace mask whose replacement is $1*** or $1***$2", where)
+	}
+	re, err := compilePattern(stringField(spec, "pattern"), stringField(spec, "flags"), where+" mask", false, anchorFull)
+	if err != nil {
+		return nil, err
+	}
+	return func(value string) (string, string, bool) {
+		groups := re.FindStringSubmatch(value)
+		if groups == nil || len(groups) < 2 {
+			return "", "", false
+		}
+		prefix, suffix := groups[1], ""
+		if len(groups) > 2 {
+			suffix = groups[2]
+		}
+		if len(prefix)+len(suffix) >= len(value) || !strings.HasPrefix(value, prefix) || !strings.HasSuffix(value, suffix) {
+			return "", "", false
+		}
+		return prefix, suffix, true
+	}, nil
+}
+
 func buildMask(spec map[string]interface{}, where string) (func(string) string, error) {
 	switch stringField(spec, "type") {
 	case "fixed":
@@ -550,6 +584,11 @@ func compileDetector(doc packDetectorDoc) (*Detector, error) {
 
 	if detector.mask, err = buildMask(doc.Mask, where); err != nil {
 		return nil, err
+	}
+	if _, set := doc.Mask["context"]; set {
+		if detector.keep, err = buildKeep(doc.Mask, where); err != nil {
+			return nil, err
+		}
 	}
 
 	if doc.Context != nil {

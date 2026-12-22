@@ -313,12 +313,17 @@ class Vault:
         cursor = 0
         for hit in hits:
             out.append(text[cursor : hit.start])
-            value = hit.value
+            # Only the secret becomes a placeholder; a key name, scheme or quotes
+            # around it stay, so ``DB_PASSWORD=...`` keeps its name (SPEC section 11).
+            keep = getattr(hit.detector, "keep", None)
+            kept = keep(hit.value) if keep is not None else None
+            prefix, suffix = kept if kept is not None else ("", "")
+            value = hit.value[len(prefix) : len(hit.value) - len(suffix)]
             if json_text:
                 decoded = _decode_json_string_content(value)
                 if decoded is not None:
                     value = decoded
-            out.append(self._mint(value, hit.detector.id))
+            out.append(prefix + self._mint(value, hit.detector.id) + suffix)
             cursor = hit.end
         out.append(text[cursor:])
         return "".join(out)

@@ -83,14 +83,19 @@ public final class Vault {
             if (json[0] < 0) {
                 json[0] = Restorers.isJsonDocument(text) ? 1 : 0;
             }
-            String value = hit.value;
+            // Only the secret becomes a placeholder; a key name, scheme or quotes
+            // around it stay, so DB_PASSWORD=... keeps its name (SPEC section 11).
+            String[] kept = hit.detector.kept(hit.value);
+            String prefix = kept == null ? "" : kept[0];
+            String suffix = kept == null ? "" : kept[1];
+            String value = hit.value.substring(prefix.length(), hit.value.length() - suffix.length());
             if (json[0] == 1) {
                 String decoded = Restorers.decodeJsonStringContent(value);
                 if (decoded != null) {
                     value = decoded;
                 }
             }
-            return mint(value, hit.detector.id);
+            return prefix + mint(value, hit.detector.id) + suffix;
         });
     }
 

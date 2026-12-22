@@ -217,6 +217,25 @@ class EngineTest {
     }
 
     @Test
+    void vaultAndLabelModeKeepTheKeyNameSchemeAndQuotes() {
+        // Only the secret is replaced (SPEC sections 7 and 11): a model still sees
+        // which variable holds it, and JSON text stays JSON.
+        Vault vault = Vault.create(RedactOptions.defaults(), VaultOptions.readablePlaceholders());
+        String[][] cases = {
+            {"GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456", "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]"},
+            {"{\"api_key\":\"abc123def456ghi789jkl\"}", "{\"api_key\":\"[GENERIC_ASSIGNMENT_2]\"}"},
+            {"postgres://admin:s3cr3tPass@db.internal:5432/app", "postgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app"},
+        };
+        for (String[] c : cases) {
+            String redacted = vault.redactString(c[0]);
+            assertEquals(c[1], redacted);
+            assertEquals(c[0], vault.restoreString(redacted));
+        }
+        Policy label = Policy.compile(RedactOptions.builder().mode(Mode.LABEL).build());
+        assertEquals("DB_PASSWORD=[REDACTED:generic_assignment]", label.redactString("DB_PASSWORD=hunter2hunter2"));
+    }
+
+    @Test
     void vaultRefusesDuplicatePlaceholders() {
         Vault vault = Vault.create(RedactOptions.defaults(), VaultOptions.customPlaceholders((id, n) -> "[X]"));
         assertThrows(FlareRedactException.class, () -> vault.redactString("ada@example.com grace@example.org"));

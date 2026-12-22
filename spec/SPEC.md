@@ -379,6 +379,19 @@ Mask strategies:
 A host-supplied `mask` string or function overrides the strategy for every
 detector, and takes precedence over `mode`.
 
+**Context.** Some matches carry text that is not the secret: the key name in
+`DB_PASSWORD=hunter2`, the scheme in `Authorization: ApiKey k`, the user in a
+URL, the quotes around a JSON value. A `replace` mask marks this with
+`"context": true`; its `replacement` must then be `$1***` or `$1***$2` (a pack
+that sets it on any other mask is invalid). When `pattern` fully matches the
+value, group 1 is a prefix of it, group 2 (empty when the replacement does not
+use it) is a suffix of it, and the two together are shorter than the value,
+the text between them is the **secret**. The `label`, `hash`, `pseudonym` and
+`surrogate` modes then keep the prefix and suffix and apply to the secret
+alone, so `DB_PASSWORD=hunter2` becomes `DB_PASSWORD=[REDACTED:generic_assignment]`
+and `{"api_key":"k"}` stays valid JSON. Otherwise they apply to the whole
+value. The `mask` mode, a host-supplied mask, and findings are unaffected.
+
 ## 8. Keyed transforms
 
 All keyed output derives from HMAC-SHA256 with the host's `transformSecret`. An
@@ -555,6 +568,11 @@ model without sending the data" work.
   placeholder function or `readable` style takes precedence over a key.
 - `readable` placeholders (`[EMAIL_1]`) are predictable and are for local
   debugging only.
+- A placeholder stands for the **secret** of a match whose mask is marked
+  `context` ([§7](#7-replacement-modes)): the prefix and suffix stay in the text
+  and the vault stores only the secret. `GITHUB_TOKEN=ghp_…` becomes
+  `GITHUB_TOKEN=[FR_GENERIC_ASSIGNMENT_…]`, so a model still sees which variable
+  holds a value, and the placeholder alone restores to the value alone.
 - Restoration replaces the longest placeholders first, so a placeholder that is a
   prefix of another cannot clobber it.
 - A generator that mints a duplicate placeholder for two different values is an

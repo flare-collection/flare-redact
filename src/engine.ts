@@ -301,11 +301,25 @@ export function makeReplacer(opts: RedactOptions): Replace {
   const mode = opts.mode ?? 'mask';
   if (typeof mask === 'string') return () => mask;
   if (typeof mask === 'function') return (value, det, text) => mask({ value, detector: det, text });
-  if (mode === 'label') return (_value, det) => `[REDACTED:${det.id}]`;
-  if (mode === 'hash') return (value, det) => `${det.id}_${hmacFingerprint(secret, value)}`;
-  if (mode === 'pseudonym' || mode === 'fpe') return (value) => pseudonymize(value, secret);
-  if (mode === 'surrogate') return (value, det) => surrogate(value, det, secret);
+  if (mode === 'label') return secretOnly((_value, det) => `[REDACTED:${det.id}]`);
+  if (mode === 'hash') return secretOnly((value, det) => `${det.id}_${hmacFingerprint(secret, value)}`);
+  if (mode === 'pseudonym' || mode === 'fpe') return secretOnly((value) => pseudonymize(value, secret));
+  if (mode === 'surrogate') return secretOnly((value, det) => surrogate(value, det, secret));
   return (value, det) => (det.mask ? det.mask(value) : '***');
+}
+
+/**
+ * Replace only the secret of a match that carries context (`password=`,
+ * `Bearer `, quotes): the key name and quotes stay, so `DB_PASSWORD=hunter2`
+ * becomes `DB_PASSWORD=[REDACTED:generic_assignment]` and JSON stays JSON.
+ */
+function secretOnly(replace: Replace): Replace {
+  return (value, det, text) => {
+    const kept = det.keep?.(value);
+    if (!kept) return replace(value, det, text);
+    const [prefix, suffix] = kept;
+    return prefix + replace(value.slice(prefix.length, value.length - suffix.length), det, text) + suffix;
+  };
 }
 
 const scanPatterns = new WeakMap<RegExp, RegExp>();

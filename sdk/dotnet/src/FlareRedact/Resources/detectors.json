@@ -2,7 +2,7 @@
   "$schema": "./detectors.schema.json",
   "spec": "FRS-1",
   "id": "flare-redact/core",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "title": "flare-redact core detector pack",
   "description": "The portable profile of the flare-redact detector set. Every pattern is written in the FRS-1 regular-expression subset so the JavaScript, Python, Go, Rust, Java and .NET engines compile it to the same automaton and produce byte-identical output. See spec/SPEC.md.",
   "license": "MIT",
@@ -359,7 +359,8 @@
       "mask": {
         "type": "replace",
         "pattern": "({{ANY}}*[ \\t])[^ \\t]+",
-        "replacement": "$1***"
+        "replacement": "$1***",
+        "context": true
       },
       "default": true,
       "risk": "critical",
@@ -380,7 +381,8 @@
       "mask": {
         "type": "replace",
         "pattern": "([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?:://[^:@ \\t\\n\\x0B\\f\\r/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^% \\t\\n\\x0B\\f\\r&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa])){{ANY}}+(@|%40)",
-        "replacement": "$1***$2"
+        "replacement": "$1***$2",
+        "context": true
       },
       "default": true,
       "risk": "critical",
@@ -402,6 +404,7 @@
         "type": "replace",
         "pattern": "((?:set-)?cookie[\"']?[ \\t]*:[ \\t]*[\"']?){{ANY}}*?([\"']?)",
         "replacement": "$1***$2",
+        "context": true,
         "flags": "i"
       },
       "default": true,
@@ -421,7 +424,8 @@
       "mask": {
         "type": "replace",
         "pattern": "({{ANY}}*?[:=][ \\t\\n\\x0B\\f\\r]*[\"']?){{ANY}}+?([\"']?)",
-        "replacement": "$1***$2"
+        "replacement": "$1***$2",
+        "context": true
       },
       "default": true,
       "tags": [

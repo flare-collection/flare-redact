@@ -59,7 +59,22 @@ class RestoreRuleTest(unittest.TestCase):
         parsed = json.loads(vault.restore(json.dumps({"amount": 10, "callback": placeholder})))
         self.assertEqual(parsed["amount"], 10)
         self.assertEqual(list(parsed), ["amount", "callback"])
-        self.assertTrue(QUOTED_URL.startswith(parsed["callback"]))
+        self.assertEqual(parsed["callback"], 'pa","extra":true,"note":"x')
+
+    def test_a_vault_keeps_the_key_name_and_quotes(self) -> None:
+        # Only the secret becomes a placeholder, so a model still sees which
+        # variable holds it, and JSON text stays JSON (SPEC section 11).
+        vault = fr.create_vault(placeholder_style="readable")
+        cases = [
+            ("GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456", "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]"),
+            ('{"api_key":"abc123def456ghi789jkl"}', '{"api_key":"[GENERIC_ASSIGNMENT_2]"}'),
+            ("postgres://admin:s3cr3tPass@db.internal:5432/app", "postgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app"),
+        ]
+        for text, expected in cases:
+            redacted = vault.redact(text)
+            self.assertEqual(redacted, expected)
+            self.assertEqual(vault.restore(redacted), text)
+        self.assertEqual(fr.redact("DB_PASSWORD=hunter2hunter2", mode="label"), "DB_PASSWORD=[REDACTED:generic_assignment]")
 
     def test_a_session_restores_by_the_same_rule(self) -> None:
         session = fr.create_session(TERMS)
@@ -180,7 +195,7 @@ class WrapOpenAITest(unittest.TestCase):
         parsed = json.loads(args[0])
         self.assertEqual(parsed["amount"], 10)
         self.assertEqual(list(parsed), ["amount", "callback"])
-        self.assertTrue(parsed["callback"].startswith('https://user:pa","extra":true'), "restored, as a value")
+        self.assertTrue(parsed["callback"].startswith('pa","extra":true'), "the password is restored, as a value")
 
     def test_streamed_json_mode_content_and_object_events(self) -> None:
         def reply(placeholder):
@@ -260,7 +275,7 @@ class WrapAnthropicTest(unittest.TestCase):
         parsed = json.loads(blocks[0])
         self.assertEqual(parsed["amount"], 10)
         self.assertEqual(list(parsed), ["amount", "callback"])
-        self.assertTrue(parsed["callback"].startswith('https://user:pa","extra":true'), "restored, as a value")
+        self.assertTrue(parsed["callback"].startswith('pa","extra":true'), "the password is restored, as a value")
 
     def test_structured_output_text_is_escaped(self) -> None:
         def reply(placeholder):
@@ -293,13 +308,13 @@ class CaptureFromJsonTextTest(unittest.TestCase):
         vault = fr.create_vault(placeholder_style="readable")
         text = '{"url":"https://user:p\\"ss@db.example.com/x"}'
         self.assertEqual(vault.restore(vault.redact(text)), text)
-        self.assertEqual(vault.entries(), [("[URL_CREDENTIALS_1]", 'https://user:p"ss@')])
-        self.assertEqual(vault.restore("[URL_CREDENTIALS_1]"), 'https://user:p"ss@')
+        self.assertEqual(vault.entries(), [("[URL_CREDENTIALS_1]", 'p"ss')])
+        self.assertEqual(vault.restore("[URL_CREDENTIALS_1]"), 'p"ss')
 
     def test_other_text_keeps_the_captured_form(self) -> None:
         vault = fr.create_vault(placeholder_style="readable")
         vault.redact('url https://user:p\\"ss@db.example.com/x')
-        self.assertEqual(vault.entries()[0][1], 'https://user:p\\"ss@')
+        self.assertEqual(vault.entries()[0][1], 'p\\"ss')
 
     def test_invalid_string_content_keeps_the_captured_form(self) -> None:
         vault = fr.create_vault({"terms": ["ab\\ud800cd", "x\\u0041y"]}, placeholder_style="readable")

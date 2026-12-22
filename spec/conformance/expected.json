@@ -2914,6 +2914,29 @@
     ],
     "redact": "email_9bed5770e051929f198b3c7b13bc88f4"
   },
+  "mode/hash-keeps-context": {
+    "findings": [
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 26,
+        "line": 1,
+        "risk": "critical",
+        "start": 3
+      },
+      {
+        "column": 32,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 51,
+        "line": 1,
+        "risk": "critical",
+        "start": 31
+      }
+    ],
+    "redact": "DB_PASSWORD=generic_assignment_f2071233556227b5808fe50c80e98625 and token='generic_assignment_dca1fbeec336c2a224d5e4325ca7ca32'"
+  },
   "mode/label": {
     "findings": [
       {
@@ -2927,6 +2950,65 @@
       }
     ],
     "redact": "[REDACTED:email]"
+  },
+  "mode/label-keeps-context": {
+    "findings": [
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 26,
+        "line": 1,
+        "risk": "critical",
+        "start": 3
+      },
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 61,
+        "line": 2,
+        "risk": "critical",
+        "start": 29
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "authorization_scheme",
+        "end": 106,
+        "line": 3,
+        "risk": "critical",
+        "start": 63
+      },
+      {
+        "column": 1,
+        "confidence": 0.95,
+        "detector": "cookie_header",
+        "end": 151,
+        "line": 4,
+        "risk": "critical",
+        "start": 107
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "url_credentials",
+        "end": 180,
+        "line": 5,
+        "risk": "critical",
+        "start": 152
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 227,
+        "line": 6,
+        "risk": "critical",
+        "start": 201
+      }
+    ],
+    "redact": "DB_PASSWORD=[REDACTED:generic_assignment]\n{\"api_key\":\"[REDACTED:generic_assignment]\"}\nAuthorization: ApiKey [REDACTED:authorization_scheme]\nCookie: [REDACTED:cookie_header]\npostgres://admin:[REDACTED:url_credentials]@db.internal:5432/app\npassword: \"[REDACTED:generic_assignment]\""
   },
   "mode/mask-string": {
     "findings": [
@@ -2965,6 +3047,20 @@
     ],
     "redact": "fev@llgtztd.yui"
   },
+  "mode/pseudonym-keeps-context": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "url_credentials",
+        "end": 28,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "postgres://admin:x1vn1jIvbt@db.internal:5432/app"
+  },
   "mode/surrogate-card": {
     "findings": [
       {
@@ -2992,6 +3088,20 @@
       }
     ],
     "redact": "user_733e3c0a3767@example.invalid"
+  },
+  "mode/surrogate-keeps-context": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.95,
+        "detector": "cookie_header",
+        "end": 32,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "Cookie: boj=7g38b52xmxuh725n1d11"
   },
   "network/coordinates": {
     "findings": [
@@ -4283,11 +4393,11 @@
       "entries": [
         [
           "[URL_CREDENTIALS_1]",
-          "https://user:p\"ss@"
+          "p\"ss"
         ]
       ],
-      "redacted": "{\"url\":\"[URL_CREDENTIALS_1]db.example.com/x\"}",
-      "reply": "user https://user:p\"ss@",
+      "redacted": "{\"url\":\"https://user:[URL_CREDENTIALS_1]@db.example.com/x\"}",
+      "reply": "user p\"ss",
       "restored": "{\"url\":\"https://user:p\\\"ss@db.example.com/x\"}"
     }
   },
@@ -4312,10 +4422,10 @@
       "entries": [
         [
           "[URL_CREDENTIALS_1]",
-          "https://user:p\\\"ss@"
+          "p\\\"ss"
         ]
       ],
-      "redacted": "url [URL_CREDENTIALS_1]db.example.com/x",
+      "redacted": "url https://user:[URL_CREDENTIALS_1]@db.example.com/x",
       "restored": "url https://user:p\\\"ss@db.example.com/x"
     }
   },
@@ -4332,6 +4442,51 @@
       }
     ],
     "redact": "hvs.***"
+  },
+  "vault/keeps-context": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_2]",
+          "abc123def456ghi789jkl"
+        ],
+        [
+          "[AUTHORIZATION_SCHEME_1]",
+          "abcdefghijklmnop12345"
+        ],
+        [
+          "[COOKIE_HEADER_1]",
+          "sid=8f14e45fceea167a5a36; theme=dark"
+        ],
+        [
+          "[URL_CREDENTIALS_1]",
+          "s3cr3tPass"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_3]",
+          "my pass phrase"
+        ]
+      ],
+      "redacted": "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]\n{\"api_key\":\"[GENERIC_ASSIGNMENT_2]\"}\nAuthorization: ApiKey [AUTHORIZATION_SCHEME_1]\nCookie: [COOKIE_HEADER_1]\npostgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app\npassword: \"[GENERIC_ASSIGNMENT_3]\"",
+      "reply": "{\"password\":\"my pass phrase\",\"url\":\"s3cr3tPass\"}",
+      "restored": "GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456\n{\"api_key\":\"abc123def456ghi789jkl\"}\nAuthorization: ApiKey abcdefghijklmnop12345\nCookie: sid=8f14e45fceea167a5a36; theme=dark\npostgres://admin:s3cr3tPass@db.internal:5432/app\npassword: \"my pass phrase\""
+    }
+  },
+  "vault/keeps-context-json-text": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "x\"y1234"
+        ]
+      ],
+      "redacted": "{\"password\":\"[GENERIC_ASSIGNMENT_1]\"}",
+      "restored": "{\"password\":\"x\\\"y1234\"}"
+    }
   },
   "vault/reply-json-arguments": {
     "vault": {
@@ -4373,11 +4528,11 @@
       "entries": [
         [
           "[URL_CREDENTIALS_1]",
-          "https://user:pa\",\"extra\":true,\"note\":\"x@"
+          "pa\",\"extra\":true,\"note\":\"x"
         ]
       ],
-      "redacted": "call back [URL_CREDENTIALS_1]example.com/pay",
-      "reply": "{\"amount\":10,\"callback\":\"https://user:pa\\\",\\\"extra\\\":true,\\\"note\\\":\\\"x@\"}",
+      "redacted": "call back https://user:[URL_CREDENTIALS_1]@example.com/pay",
+      "reply": "{\"amount\":10,\"callback\":\"pa\\\",\\\"extra\\\":true,\\\"note\\\":\\\"x\"}",
       "restored": "call back https://user:pa\",\"extra\":true,\"note\":\"x@example.com/pay"
     }
   },

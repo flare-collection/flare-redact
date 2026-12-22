@@ -17,6 +17,13 @@ namespace FlareRedact
         internal readonly List<Regex> Reject = new List<Regex>();
         internal readonly List<Func<string, bool>> Validators = new List<Func<string, bool>>();
         internal Func<string, string> Mask = _ => "***";
+        /// <summary>
+        /// For a match that carries context (<c>password=</c>, a scheme, quotes): the
+        /// full-match pattern whose group 1 is the text before the secret and group 2
+        /// the text after it, which every replacement but the mask keeps (SPEC section
+        /// 7). Null when the whole match is the secret.
+        /// </summary>
+        internal Regex? Keep;
         internal Regex? ContextPositive;
         internal Regex? ContextNegative;
         internal int ContextWindow = 80;
@@ -34,6 +41,22 @@ namespace FlareRedact
             Tags = new ReadOnlyCollection<string>((tags ?? Enumerable.Empty<string>()).ToList());
             Priority = priority;
             Refine = refine;
+        }
+
+        /// <summary>
+        /// The text before and after the secret of a match that carries context, or
+        /// null when the whole match is the secret (SPEC section 7).
+        /// </summary>
+        internal (string Prefix, string Suffix)? Kept(string value)
+        {
+            if (Keep == null) return null;
+            Match m = Keep.Match(value);
+            if (!m.Success) return null;
+            string prefix = m.Groups.Count > 1 && m.Groups[1].Success ? m.Groups[1].Value : "";
+            string suffix = m.Groups.Count > 2 && m.Groups[2].Success ? m.Groups[2].Value : "";
+            if (prefix.Length + suffix.Length >= value.Length) return null;
+            if (!value.StartsWith(prefix, StringComparison.Ordinal) || !value.EndsWith(suffix, StringComparison.Ordinal)) return null;
+            return (prefix, suffix);
         }
 
         /// <summary>The detector reported for a value found under a sensitive field name.</summary>
