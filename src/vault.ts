@@ -56,8 +56,6 @@ export class VaultFullError extends RedactionLimitError {
   }
 }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * The options a wrapper that makes one vault per call should use: unless the
  * caller chose their own placeholders or turned this off, every vault gets the
@@ -87,15 +85,109 @@ function keyedToken(key: string | Uint8Array, detectorId: string, value: string)
 }
 
 /**
- * Build a single-pass restorer from placeholder→original entries. Longest
- * placeholders match first so prefix-like custom tokens cannot clobber peers.
+ * Placeholders sorted by UTF-16 code units, so the ones that share a prefix
+ * sit next to each other and a binary search on the next character narrows
+ * the range: a trie without the nodes. Finding the placeholder that starts at
+ * a position costs a few comparisons per character of it, however many
+ * entries the vault holds, and works for every placeholder format (opaque,
+ * readable or the caller's own), unlike one regex alternation of all of them,
+ * which V8 compiles in superlinear time and which froze the event loop for
+ * seconds with a few thousand entries.
+ */
+interface PlaceholderIndex {
+  readonly keys: string[];
+  readonly values: string[];
+  readonly maxLength: number;
+  /** The first code units of all placeholders, to skip text quickly. */
+  readonly first: Set<number>;
+}
+
+function indexPlaceholders(entries: Array<[string, string]>): PlaceholderIndex {
+  // The last entry for a placeholder wins, as with `new Map(entries)`. An
+  // empty placeholder would match between every pair of characters; skip it.
+  const lookup = new Map<string, string>();
+  for (const [placeholder, original] of entries) if (placeholder) lookup.set(placeholder, original);
+  const keys = [...lookup.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const first = new Set<number>();
+  let maxLength = 0;
+  for (const key of keys) {
+    first.add(key.charCodeAt(0));
+    if (key.length > maxLength) maxLength = key.length;
+  }
+  return { keys, values: keys.map((key) => lookup.get(key)!), maxLength, first };
+}
+
+/** The first index in [lo, hi) whose key has a code unit >= `unit` at `depth`. */
+function lowerBound(keys: string[], lo: number, hi: number, depth: number, unit: number): number {
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (keys[mid]!.charCodeAt(depth) < unit) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Walk `text` from `at` through the sorted keys. Returns the index of the
+ * longest key that starts at `at` (or -1), and whether the walk reached the end
+ * of `text` with a longer key still possible.
+ */
+function walkKeys(index: PlaceholderIndex, text: string, at: number): { hit: number; open: boolean } {
+  const { keys } = index;
+  let lo = 0;
+  let hi = keys.length;
+  let hit = -1;
+  for (let depth = 0; at + depth < text.length; depth++) {
+    // Every key in [lo, hi) is longer than `depth` and shares the text so far,
+    // so the range is sorted by the code unit at `depth`.
+    const unit = text.charCodeAt(at + depth);
+    lo = lowerBound(keys, lo, hi, depth, unit);
+    hi = lowerBound(keys, lo, hi, depth, unit + 1);
+    if (lo >= hi) return { hit, open: false };
+    // A key that ends here sorts before the longer keys it is a prefix of.
+    if (keys[lo]!.length === depth + 1) {
+      hit = lo;
+      lo++;
+      if (lo >= hi) return { hit, open: false };
+    }
+  }
+  return { hit, open: lo < hi };
+}
+
+/**
+ * Build a single-pass restorer from placeholder→original entries. At each
+ * position the longest placeholder that starts there wins, so prefix-like
+ * custom tokens cannot clobber peers; text after a match is scanned from its
+ * end, and an original put back is never scanned again.
  */
 export function buildRestore(entries: Array<[string, string]>): (text: string) => string {
-  if (!entries.length) return (t) => t;
-  const sorted = [...entries].sort((a, b) => b[0].length - a[0].length);
-  const lookup = new Map(sorted);
-  const re = new RegExp(sorted.map(([ph]) => escapeRe(ph)).join('|'), 'g');
-  return (text) => text.replace(re, (m) => lookup.get(m) ?? m);
+  const index = indexPlaceholders(entries);
+  if (!index.keys.length) return (t) => t;
+  const { keys, values, first } = index;
+  const only = first.size === 1 ? String.fromCharCode(first.values().next().value!) : undefined;
+  return (text) => {
+    let out = '';
+    let cursor = 0;
+    let i = 0;
+    while (i < text.length) {
+      if (only !== undefined) {
+        i = text.indexOf(only, i);
+        if (i < 0) break;
+      } else if (!first.has(text.charCodeAt(i))) {
+        i++;
+        continue;
+      }
+      const { hit } = walkKeys(index, text, i);
+      if (hit < 0) {
+        i++;
+        continue;
+      }
+      out += text.slice(cursor, i) + values[hit]!;
+      i += keys[hit]!.length;
+      cursor = i;
+    }
+    return cursor === 0 ? text : out + text.slice(cursor);
+  };
 }
 
 /**
@@ -208,21 +300,19 @@ export interface IncrementalRestorer {
  */
 export function buildStreamRestore(entries: Array<[string, string]>): IncrementalRestorer {
   const restoreText = buildRestore(entries);
-  const placeholders = entries.map(([placeholder]) => placeholder);
+  const index = indexPlaceholders(entries);
   let buffer = '';
 
+  // The longest end of the buffer that is the start of a placeholder, but not
+  // a whole one (unless a longer placeholder also starts with it): those
+  // characters wait for the next chunk.
   const pendingPrefixLength = (): number => {
-    let keep = 0;
-    for (const placeholder of placeholders) {
-      const limit = Math.min(buffer.length, placeholder.length - 1);
-      for (let length = limit; length > keep; length--) {
-        if (buffer.endsWith(placeholder.slice(0, length))) {
-          keep = length;
-          break;
-        }
-      }
+    if (!index.keys.length) return 0;
+    const limit = Math.min(buffer.length, index.maxLength - 1);
+    for (let start = buffer.length - limit; start < buffer.length; start++) {
+      if (index.first.has(buffer.charCodeAt(start)) && walkKeys(index, buffer, start).open) return buffer.length - start;
     }
-    return keep;
+    return 0;
   };
 
   return {
