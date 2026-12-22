@@ -857,6 +857,38 @@
     "findings": [],
     "redact": "Bearer authentication is used here; BEARER CREDENTIALS are rotated"
   },
+  "boundary/escape-letter-is-not-part-of-a-match": {
+    "findings": [
+      {
+        "column": 20,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 43,
+        "line": 1,
+        "risk": "high",
+        "start": 19
+      },
+      {
+        "column": 46,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 60,
+        "line": 1,
+        "risk": "high",
+        "start": 45
+      },
+      {
+        "column": 63,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 78,
+        "line": 1,
+        "risk": "high",
+        "start": 62
+      }
+    ],
+    "redact": "{\"msg\":\"Contacts:\\n[REDACTED:email]\\t[REDACTED:email]\\\\[REDACTED:email]\"}"
+  },
   "brevo/key": {
     "findings": [
       {
@@ -4487,6 +4519,22 @@
       ],
       "redacted": "url https://user:[URL_CREDENTIALS_1]@db.example.com/x",
       "restored": "url https://user:p\\\"ss@db.example.com/x"
+    }
+  },
+  "vault/escape-letter-is-not-stored": {
+    "vault": {
+      "entries": [
+        [
+          "[EMAIL_1]",
+          "ada.lovelace@example.com"
+        ],
+        [
+          "[EMAIL_2]",
+          "bob@example.org"
+        ]
+      ],
+      "redacted": "{\"msg\":\"Contacts:\\n[EMAIL_1]\\t[EMAIL_2]\"}",
+      "restored": "{\"msg\":\"Contacts:\\nada.lovelace@example.com\\tbob@example.org\"}"
     }
   },
   "vault/hashicorp-token": {

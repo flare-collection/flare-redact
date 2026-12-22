@@ -225,8 +225,30 @@ public final class Detector {
         return out;
     }
 
-    boolean boundaryOk(String subject, int start, int end) {
-        if (before != null && start > 0 && before.indexOf(subject.charAt(start - 1)) >= 0) {
+    /**
+     * Whether the span starts with the letter of an unescaped backslash escape
+     * glued to a word character; the span then starts one character later (SPEC 3.1).
+     */
+    static boolean startsInEscape(String subject, int start, int end) {
+        if (start == 0 || end - start < 2 || subject.charAt(start - 1) != '\\') {
+            return false;
+        }
+        if ("bfnrt".indexOf(subject.charAt(start)) < 0) {
+            return false;
+        }
+        char next = subject.charAt(start + 1);
+        if (!(next == '_' || (next >= '0' && next <= '9') || (next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z'))) {
+            return false;
+        }
+        int slashes = 0;
+        for (int i = start - 1; i >= 0 && subject.charAt(i) == '\\'; i--) {
+            slashes++;
+        }
+        return slashes % 2 == 1;
+    }
+
+    boolean boundaryOk(String subject, int start, int end, boolean afterEscape) {
+        if (before != null && start > 0 && !afterEscape && before.indexOf(subject.charAt(start - 1)) >= 0) {
             return false;
         }
         return after == null || end >= subject.length() || after.indexOf(subject.charAt(end)) < 0;

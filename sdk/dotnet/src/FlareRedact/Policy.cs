@@ -233,10 +233,13 @@ namespace FlareRedact
         private void ScanDetector(Detector detector, string text, string subject, int[]? source, List<Hit> hits)
         {
             if (detector.Prefilter != null && !detector.Prefilter.IsMatch(subject)) return;
-            foreach ((int ns, int ne) in detector.Spans(subject))
+            foreach ((int spanStart, int ne) in detector.Spans(subject))
             {
-                if (ns < 0 || ne <= ns) continue;
-                if (!detector.BoundaryOk(subject, ns, ne)) continue;
+                if (spanStart < 0 || ne <= spanStart) continue;
+                // A span may not start with the letter of a backslash escape (SPEC 3.1).
+                bool escaped = Detector.StartsInEscape(subject, spanStart, ne);
+                int ns = escaped ? spanStart + 1 : spanStart;
+                if (!detector.BoundaryOk(subject, ns, ne, escaped)) continue;
                 string normalized = subject.Substring(ns, ne - ns);
                 if (detector.Rejects(normalized) || !detector.Validates(normalized)) continue;
                 int start = ns;

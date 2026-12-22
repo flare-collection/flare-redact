@@ -269,7 +269,12 @@ public final class Policy {
             if (ns < 0 || ne <= ns) {
                 continue;
             }
-            if (!detector.boundaryOk(subject, ns, ne)) {
+            // A span may not start with the letter of a backslash escape (SPEC 3.1).
+            boolean escaped = Detector.startsInEscape(subject, ns, ne);
+            if (escaped) {
+                ns++;
+            }
+            if (!detector.boundaryOk(subject, ns, ne, escaped)) {
                 continue;
             }
             String normalized = subject.substring(ns, ne);

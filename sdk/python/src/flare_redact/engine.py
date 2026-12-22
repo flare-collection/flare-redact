@@ -411,7 +411,16 @@ def scan_string(
             span_start, span_end = match.span(detector.capture)
             if span_start < 0 or span_end <= span_start:
                 continue
-            if detector.before is not None and span_start > 0 and detector.before(subject[span_start - 1]):
+            # A span may not start with the letter of a backslash escape (SPEC 3.1).
+            escaped = _starts_in_escape(subject, span_start, span_end)
+            if escaped:
+                span_start += 1
+            if (
+                detector.before is not None
+                and span_start > 0
+                and not escaped
+                and detector.before(subject[span_start - 1])
+            ):
                 continue
             if detector.after is not None and span_end < len(subject) and detector.after(subject[span_end]):
                 continue
@@ -934,3 +943,25 @@ def is_clean(value: Any, options: Union[Options, Mapping[str, Any], None] = None
 def summary(value: Any, options: Union[Options, Mapping[str, Any], None] = None, **overrides: Any) -> Dict[str, Any]:
     """Counts by detector and by risk."""
     return compile_policy(options, **overrides).summary(value)
+
+
+_ESCAPE_LETTERS = frozenset("bfnrt")
+
+
+def _is_word(ch: str) -> bool:
+    return ch == "_" or ("0" <= ch <= "9") or ("A" <= ch <= "Z") or ("a" <= ch <= "z")
+
+
+def _starts_in_escape(subject: str, start: int, end: int) -> bool:
+    """True when the span starts with the letter of an unescaped ``\\n``-style
+    escape glued to a word character; it then starts one character later."""
+    if start == 0 or end - start < 2 or subject[start - 1] != "\\":
+        return False
+    if subject[start] not in _ESCAPE_LETTERS or not _is_word(subject[start + 1]):
+        return False
+    slashes = 0
+    i = start - 1
+    while i >= 0 and subject[i] == "\\":
+        slashes += 1
+        i -= 1
+    return slashes % 2 == 1

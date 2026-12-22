@@ -593,7 +593,12 @@ func (p *Policy) scanString(text string) ([]hit, error) {
 			if ns < 0 || ne <= ns {
 				continue
 			}
-			if !detector.boundaryOK(subject, ns, ne) {
+			// A span may not start with the letter of a backslash escape (SPEC 3.1).
+			escaped := startsInEscape(subject, ns, ne)
+			if escaped {
+				ns++
+			}
+			if !detector.boundaryOK(subject, ns, ne, escaped) {
 				continue
 			}
 
@@ -652,8 +657,8 @@ func (d *Detector) spans(subject string) [][2]int {
 	return out
 }
 
-func (d *Detector) boundaryOK(subject string, start, end int) bool {
-	if d.before != nil && start > 0 && d.before.has(subject[start-1]) {
+func (d *Detector) boundaryOK(subject string, start, end int, afterEscape bool) bool {
+	if d.before != nil && start > 0 && !afterEscape && d.before.has(subject[start-1]) {
 		return false
 	}
 	if d.after != nil && end < len(subject) && d.after.has(subject[end]) {
@@ -800,4 +805,30 @@ func locate(text string, offset int) (int, int) {
 	line := 1 + strings.Count(head, "\n")
 	lineStart := strings.LastIndex(head, "\n") + 1
 	return line, utf8.RuneCountInString(text[lineStart:offset]) + 1
+}
+
+// startsInEscape reports whether the span starts with the letter of an
+// unescaped backslash escape (\n, \t, \r, \b, \f) glued to a word character;
+// the span then starts one byte later (SPEC 3.1).
+func startsInEscape(subject string, start, end int) bool {
+	if start == 0 || end-start < 2 || subject[start-1] != '\\' {
+		return false
+	}
+	switch subject[start] {
+	case 'b', 'f', 'n', 'r', 't':
+	default:
+		return false
+	}
+	if !isASCIIWord(subject[start+1]) {
+		return false
+	}
+	slashes := 0
+	for i := start - 1; i >= 0 && subject[i] == '\\'; i-- {
+		slashes++
+	}
+	return slashes%2 == 1
+}
+
+func isASCIIWord(c byte) bool {
+	return c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }

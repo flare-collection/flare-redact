@@ -526,13 +526,20 @@ export function scanString(
         if (m.index === re.lastIndex) re.lastIndex++;
         from = re.lastIndex;
         const captured = det.capture === undefined ? m[0] : m[det.capture];
-        const normalizedValue = captured ?? '';
+        let normalizedValue = captured ?? '';
         if (!normalizedValue) continue;
         const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
         if (relativeStart < 0) continue;
-        const normalizedStart = m.index + relativeStart;
+        let normalizedStart = m.index + relativeStart;
         const normalizedEnd = normalizedStart + normalizedValue.length;
-        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
+        // `\nada@example.com` in JSON text is a newline and an address, not
+        // `nada@...`: a span may not start with the letter of an escape.
+        const escaped = startsInEscape(subject, normalizedStart, normalizedEnd);
+        if (escaped) {
+          normalizedStart++;
+          normalizedValue = normalizedValue.slice(1);
+        }
+        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd, escaped)) continue;
         if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
         if (det.validate && !det.validate(normalizedValue)) continue;
         const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
@@ -612,10 +619,28 @@ function withinBoundary(
   subject: string,
   start: number,
   end: number,
+  afterEscape = false,
 ): boolean {
-  if (boundary.before && start > 0 && boundary.before.has(subject[start - 1]!)) return false;
+  if (boundary.before && start > 0 && !afterEscape && boundary.before.has(subject[start - 1]!)) return false;
   if (boundary.after && end < subject.length && boundary.after.has(subject[end]!)) return false;
   return true;
+}
+
+const ESCAPE_LETTERS = new Set(['b', 'f', 'n', 'r', 't']);
+const WORD_CHAR = /[A-Za-z0-9_]/;
+
+/**
+ * True when the span starts with the letter of a backslash escape (`\n`, `\t`,
+ * `\r`, `\b`, `\f`) that is glued to a word character, the backslash itself
+ * not escaped. The span then starts one character later and that escape counts
+ * as a boundary (SPEC §3.1).
+ */
+function startsInEscape(subject: string, start: number, end: number): boolean {
+  if (start === 0 || end - start < 2 || subject[start - 1] !== '\\') return false;
+  if (!ESCAPE_LETTERS.has(subject[start]!) || !WORD_CHAR.test(subject[start + 1]!)) return false;
+  let slashes = 0;
+  for (let i = start - 1; i >= 0 && subject[i] === '\\'; i--) slashes++;
+  return slashes % 2 === 1;
 }
 
 function selectNonOverlapping(hits: Hit[]): Hit[] {

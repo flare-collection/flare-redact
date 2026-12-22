@@ -239,7 +239,10 @@ impl Policy {
                 if ne <= ns {
                     continue;
                 }
-                if !boundary_ok(detector, subject, ns, ne) {
+                // A span may not start with the letter of a backslash escape (SPEC 3.1).
+                let escaped = starts_in_escape(subject, ns, ne);
+                let ns = if escaped { ns + 1 } else { ns };
+                if !boundary_ok(detector, subject, ns, ne, escaped) {
                     continue;
                 }
                 let normalised_value = &subject[ns..ne];
@@ -354,10 +357,29 @@ fn spans(detector: &Detector, subject: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize) -> bool {
+/// Whether the span starts with the letter of an unescaped backslash escape
+/// (`\n`, `\t`, `\r`, `\b`, `\f`) glued to a word character; the span then
+/// starts one byte later (SPEC 3.1).
+fn starts_in_escape(subject: &str, start: usize, end: usize) -> bool {
+    let bytes = subject.as_bytes();
+    if start == 0 || end - start < 2 || bytes[start - 1] != b'\\' {
+        return false;
+    }
+    if !matches!(bytes[start], b'b' | b'f' | b'n' | b'r' | b't') {
+        return false;
+    }
+    let next = bytes[start + 1];
+    if !(next == b'_' || next.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let slashes = bytes[..start].iter().rev().take_while(|&&b| b == b'\\').count();
+    slashes % 2 == 1
+}
+
+fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize, after_escape: bool) -> bool {
     let bytes = subject.as_bytes();
     if let Some(before) = &detector.before {
-        if start > 0 && before.contains(bytes[start - 1]) {
+        if start > 0 && !after_escape && before.contains(bytes[start - 1]) {
             return false;
         }
     }

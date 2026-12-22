@@ -183,6 +183,14 @@ two agree.
 `{"before": "word", "after": "word"}` is the portable spelling of `\b…\b` for a
 pattern that starts and ends with a word character.
 
+**Escapes.** For every detector, boundary or not: when a span starts with one
+of `b`, `f`, `n`, `r`, `t`, the character before it is a backslash preceded by an
+even number of further backslashes, and the span's second character is in
+`word`, the span starts one character later, and the `before` boundary counts as
+met. In JSON text `Contacts:\nada@example.com` is a newline and
+`ada@example.com`, not `nada@example.com`; reject and validators see the shorter
+span.
+
 ### 3.2 `reject`
 
 Prefix patterns evaluated against the captured value. Any match discards the
