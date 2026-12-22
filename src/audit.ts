@@ -188,6 +188,18 @@ export function shadowConsole(
 ): () => void {
   const sink = target as unknown as Partial<Record<ConsoleMethod, (...args: unknown[]) => void>>;
   const original = new Map<ConsoleMethod, (...args: unknown[]) => void>();
+  // Node's console.table, console.dir and others print through console.log on
+  // the same object; count and redact only at the outermost call, or one value
+  // is counted twice.
+  let depth = 0;
+  const outer = (call: () => void) => {
+    depth++;
+    try {
+      call();
+    } finally {
+      depth--;
+    }
+  };
   for (const name of CONSOLE_METHODS) {
     const method = sink[name];
     if (typeof method !== 'function') continue;
@@ -195,8 +207,10 @@ export function shadowConsole(
     original.set(name, method);
     const source = `console.${name}`;
     sink[name] = enforce
-      ? (...args: unknown[]) => fn(...printedArgs(name, args, (arg) => audit.redact(arg, source)))
+      ? (...args: unknown[]) =>
+          depth ? fn(...args) : outer(() => fn(...printedArgs(name, args, (arg) => audit.redact(arg, source))))
       : (...args: unknown[]) => {
+          if (depth) return fn(...args);
           try {
             printedArgs(name, args, (arg) => {
               audit.observe(arg, source);
@@ -205,7 +219,7 @@ export function shadowConsole(
           } catch {
             // Counting must never break logging.
           }
-          fn(...args);
+          outer(() => fn(...args));
         };
   }
   return () => {

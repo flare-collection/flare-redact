@@ -270,3 +270,24 @@ test('CLI protected transforms require a secret environment variable', () => {
   assert.equal(protectedRun.status, 0, protectedRun.stderr);
   assert.match(protectedRun.stdout, /^email_[0-9a-f]{32}$/);
 });
+
+test('-o writes the redacted text to a file, the input file included', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'flare-redact-cli-'));
+  try {
+    const file = join(dir, 'app.log');
+    writeFileSync(file, `deploy with ${githubToken}\n`);
+    const result = run([file, '-o', file]);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+    const written = readFileSync(file, 'utf8');
+    assert.equal(written.includes(githubToken), false);
+    assert.ok(written.startsWith('deploy with '));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a reader that closes the pipe early ends the CLI quietly', () => {
+  const result = spawnSync('sh', ['-c', `"${process.execPath}" "${cli}" --list | head -1 >/dev/null`], { encoding: 'utf8' });
+  assert.equal(result.stderr, '');
+});

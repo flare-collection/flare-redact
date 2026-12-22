@@ -117,8 +117,9 @@ log.info({ user: 'bob@corp.com', token: 'ghp_…' }, 'login');
 // {"user":"b***@***","token":"***","msg":"login", …}
 ```
 
-winston has `winstonRedact()` from `flare-redact/winston`, and plain `console`
-has `wrapConsole()` or the `--import` flag above.
+winston: `format: winston.format.combine(winstonFormat(winston), winston.format.json())`
+with `winstonFormat` from `flare-redact/winston`. Plain `console` has
+`wrapConsole()` or the `--import` flag above.
 
 Not sure what turning it on would hide? Run in shadow mode first:
 `FLARE_REDACT_MODE=shadow` leaves the output as it is and prints what would have
@@ -172,6 +173,7 @@ import * as Sentry from '@sentry/node';
 import { sentryRedact } from 'flare-redact/sentry';
 
 Sentry.init({ dsn: process.env.SENTRY_DSN, ...sentryRedact({ preset: 'gdpr' }) });
+// Sentry 11 streams spans: sentryRedact({ preset: 'gdpr' }, { traceLifecycle: 'stream' })
 ```
 
 Events, spans, logs and breadcrumbs are redacted in your process, before they
@@ -191,7 +193,15 @@ npx flare-redact init --hook         # pre-commit: scans only the lines being ad
 npx flare-redact --scan . --sarif    # CI: exits 1 on a finding, never prints the secret
 ```
 
-Using [pre-commit](https://pre-commit.com)? Add `repo: https://github.com/flare-collection/flare-redact` with `id: flare-redact` ([setup](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in)).
+Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in)):
+
+```yaml
+repos:
+  - repo: https://github.com/flare-collection/flare-redact
+    rev: v1.16.1
+    hooks:
+      - id: flare-redact
+```
 
 ### Test recordings and snapshots
 
@@ -199,6 +209,7 @@ Cassettes, HAR files and snapshots are committed with the code. Clean them
 before they are written, without breaking replay ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-test-recordings-and-snapshots)):
 
 ```python
+import pytest
 from flare_redact.recording import vcr_config as flare_vcr_config
 
 @pytest.fixture(scope="module")
@@ -209,7 +220,10 @@ def vcr_config():
 ```js
 export default { test: { snapshotSerializers: ['flare-redact/snapshot'] } };  // Vitest
 polly.server.any().on('beforePersist', pollyBeforePersist());                  // Polly.js
-// npx flare-redact --har < session.har > session.safe.har                     // any HAR file
+```
+
+```bash
+npx flare-redact --har < session.har > session.safe.har                        # any HAR file
 ```
 
 ### No Node in the stack?
@@ -220,6 +234,10 @@ redacts every record on the node, with no change to the services.
 Point any service at the [sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway)
 and it redacts request bodies on the way to OpenAI or Anthropic, with no code
 change. Or use the [Python, Go, Rust, Java and .NET](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#python-go-rust-java-and-net) engines:
+
+```bash
+pip install flare-redact
+```
 
 ```python
 from flare_redact import create_session

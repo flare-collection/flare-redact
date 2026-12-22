@@ -580,6 +580,11 @@ test('the gateway policy is checked at startup, routes merged with the global la
     routes: [{ prefix: '/a', upstream: 'http://127.0.0.1:1', policy: { mode: 'pseudonym' } }],
   });
   assert.equal(resolveConfig(configFromEnv({ FLARE_REDACT_MODE: 'hash', FLARE_REDACT_SECRET: 'k' })).policy.mode, 'hash');
+  assert.equal(resolveConfig(configFromEnv({ FLARE_GATEWAY_MODE: 'label' })).policy.mode, 'label');
+  // An app's FLARE_REDACT_MODE=shadow (for flare-redact/register) is not a
+  // replacement mode, so the gateway ignores it instead of refusing to start.
+  assert.equal(resolveConfig(configFromEnv({ FLARE_REDACT_MODE: 'shadow' })).policy.mode, undefined);
+  assert.equal(resolveConfig(configFromEnv({ FLARE_GATEWAY_MODE: 'label', FLARE_REDACT_MODE: 'hash', FLARE_REDACT_SECRET: 'k' })).policy.mode, 'label');
 });
 
 test('the bearer scheme is case-insensitive', async () => {

@@ -237,7 +237,7 @@ flare-redact gateway --config docker/flare-gateway.example.json --print-config
 | `FLARE_GATEWAY_HOST` / `FLARE_GATEWAY_PORT` | bind address (default `127.0.0.1:8787`) |
 | `FLARE_GATEWAY_TOKEN` | bearer token for `/v1` |
 | `FLARE_REDACT_ONLY` / `_ENABLE` / `_DISABLE` | detector selection |
-| `FLARE_REDACT_MODE` | `mask`, `label`, `hash`, `pseudonym`, `surrogate` |
+| `FLARE_GATEWAY_MODE` | `mask`, `label`, `hash`, `pseudonym`, `surrogate` (`FLARE_REDACT_MODE` still works when it holds one of these) |
 | `FLARE_REDACT_SECRET` | key for the keyed modes |
 | `FLARE_GATEWAY_MAX_BODY_BYTES` | default 8 MiB |
 | `FLARE_GATEWAY_TIMEOUT_MS` | default 120 s |

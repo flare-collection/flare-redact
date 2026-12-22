@@ -54,7 +54,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
   }
 
   if (hasCompletions && !completions[WRAPPED]) {
-    const original = completions.create.bind(completions);
+    const original = completions.create.bind(completions) as unknown as OpenAICreate;
     completions.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
       const redacted = redactFields(params ?? {}, vault, ['messages', 'user', 'metadata']);
@@ -68,7 +68,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
   }
 
   if (hasResponses && !responses[WRAPPED]) {
-    const original = responses.create.bind(responses);
+    const original = responses.create.bind(responses) as unknown as OpenAICreate;
     responses.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
       const redacted = redactFields(params ?? {}, vault, ['input', 'instructions', 'user', 'metadata']);
@@ -210,7 +210,7 @@ export function wrapAnthropic<T extends AnthropicLike>(client: T, options: Vault
     throw new Error('wrapAnthropic: expected a client with messages.create');
   }
   if (messages[WRAPPED]) return client;
-  const original = messages.create.bind(messages);
+  const original = messages.create.bind(messages) as unknown as AnthropicCreate;
 
   messages.create = (params: AnthropicParams, ...rest: unknown[]) => {
     const vault = createVault(opts);
@@ -292,11 +292,16 @@ interface OpenAIChunk {
   }>;
   [k: string]: unknown;
 }
+// `create` is typed loosely on purpose: the real SDKs overload it and require
+// fields such as `model`, so a precise signature here would reject them under
+// --strict. Inside, it is called as OpenAICreate.
+type AnyCreate = (...args: never[]) => unknown;
+type OpenAICreate = (params: OpenAIParams, ...rest: unknown[]) => unknown;
 interface OpenAICompletions {
-  create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface OpenAIResponses {
-  create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface ResponsesEvent {
   type?: string;
@@ -324,8 +329,9 @@ interface AnthropicEvent {
   delta?: { text?: unknown; partial_json?: unknown; [k: string]: unknown };
   [k: string]: unknown;
 }
+type AnthropicCreate = (params: AnthropicParams, ...rest: unknown[]) => unknown;
 interface AnthropicMessages {
-  create: (params: AnthropicParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface AnthropicLike {
   messages: AnthropicMessages;

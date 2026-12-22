@@ -47,8 +47,8 @@ class RedactingFilter(logging.Filter):
     ) -> None:
         super().__init__()
         self.policy = options if isinstance(options, Policy) else compile_policy(options, **overrides)
-        #: Additional ``record`` attributes to redact, for structured-logging setups
-        #: that stash context on the record (``record.context``, ``record.extra``…).
+        #: Additional ``record`` attributes to redact. Fields from ``extra={...}``
+        #: are always redacted; list here any a library sets in another way.
         self.extra_attributes = tuple(extra_attributes)
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -70,15 +70,32 @@ class RedactingFilter(logging.Filter):
         if getattr(record, "exc_text", None):
             record.exc_text = self.policy.redact_str(record.exc_text)
 
-        for name in self.extra_attributes:
-            value = getattr(record, name, None)
-            if value is not None:
-                setattr(record, name, self.policy.redact(value))
+        # Fields passed with ``extra={...}`` (and any listed in
+        # ``extra_attributes``) are redacted together as one mapping, so the
+        # key-name rule applies: ``extra={"password": "..."}`` is masked even
+        # though its value looks like any other word.
+        names = [n for n in vars(record) if n not in _STANDARD_ATTRIBUTES]
+        names += [n for n in self.extra_attributes if n not in names]
+        fields = {n: getattr(record, n) for n in names if getattr(record, n, None) is not None}
+        if fields:
+            clean = self.policy.redact(fields)
+            for name in fields:
+                if name in clean:
+                    setattr(record, name, clean[name])
+                else:
+                    delattr(record, name)
 
         return True
 
 
 _SCALARS = (bool, int, float, complex, type(None))
+
+# What a LogRecord carries on its own; everything else came from ``extra``.
+_STANDARD_ATTRIBUTES = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None))) | {
+    "message",
+    "asctime",
+    "taskName",
+}
 
 
 def _walkable(value: Any, seen: Optional[set] = None) -> bool:

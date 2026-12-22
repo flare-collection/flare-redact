@@ -65,6 +65,9 @@ OPTIONS
                     also walk .git, .hg, .svn, node_modules, and vendor
   --term <word>     also catch this exact word/phrase (repeatable)
   --terms <file>    also catch every word/phrase in this file (one per line)
+  -o, --output <file>
+                    write the redacted output to <file> instead of stdout
+                    (the input file itself is fine: it is read first)
   --vault <file>    reversible: write an AES-GCM encrypted map to <file>
   --restore <file>  restore using an encrypted map written by --vault
   --vault-password-env <n>

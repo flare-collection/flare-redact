@@ -44,6 +44,7 @@ interface ParsedArgs {
   showVersion: boolean;
   listMode: boolean;
   vaultFile?: string;
+  outputFile?: string;
   restoreFile?: string;
   secretEnv: string;
   vaultPasswordEnv: string;
@@ -72,6 +73,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   let showVersion = false;
   let listMode = false;
   let vaultFile: string | undefined;
+  let outputFile: string | undefined;
   let restoreFile: string | undefined;
   let secretEnv = 'FLARE_REDACT_SECRET';
   let vaultPasswordEnv = 'FLARE_REDACT_VAULT_PASSWORD';
@@ -125,6 +127,7 @@ function parseArgs(argv: string[]): ParsedArgs {
         break;
       }
       case '--vault': vaultFile = argv[++i]; break;
+      case '-o': case '--output': outputFile = argv[++i]; break;
       case '--restore': restoreFile = argv[++i]; break;
       case '--vault-password-env': vaultPasswordEnv = envName(argv[++i], '--vault-password-env'); break;
       case '--allow-plaintext-vault': allowPlaintextVault = true; break;
@@ -153,6 +156,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     showVersion,
     listMode,
     vaultFile,
+    outputFile,
     restoreFile,
     secretEnv,
     vaultPasswordEnv,
@@ -401,6 +405,7 @@ export async function main(argv: string[]): Promise<number> {
     showVersion,
     listMode,
     vaultFile,
+    outputFile,
     restoreFile,
     secretEnv,
     vaultPasswordEnv,
@@ -411,6 +416,12 @@ export async function main(argv: string[]): Promise<number> {
     staged,
     codeFilter,
   } = parsed;
+  // -o writes the redacted text to a file (it may be the input file: the input
+  // is read in full first). Scan reports still go to stdout.
+  const write = (text: string) => {
+    if (outputFile) writeFileSync(outputFile, text);
+    else process.stdout.write(text);
+  };
 
   if (!opts.transformSecret && process.env[secretEnv]) opts.transformSecret = process.env[secretEnv];
   if (opts.mode === 'fpe') {
@@ -444,7 +455,7 @@ export async function main(argv: string[]): Promise<number> {
       process.stderr.write('--har expects a HAR document with a top-level "log" object\n');
       return 2;
     }
-    process.stdout.write(JSON.stringify(redactHar(har as Har, opts), null, 2) + '\n');
+    write(JSON.stringify(redactHar(har as Har, opts), null, 2) + '\n');
     return 0;
   }
 
@@ -452,7 +463,7 @@ export async function main(argv: string[]): Promise<number> {
   if (jsonMode && data === PARSE_ERROR) return 2;
 
   const emit = (out: unknown) =>
-    process.stdout.write(jsonMode ? JSON.stringify(out, null, 2) + '\n' : String(out));
+    write(jsonMode ? JSON.stringify(out, null, 2) + '\n' : String(out));
 
   if (restoreFile) {
     try {
@@ -503,16 +514,16 @@ export async function main(argv: string[]): Promise<number> {
 
   try {
     if (jsonMode) {
-      process.stdout.write(JSON.stringify(redact(data, opts), null, 2) + '\n');
+      write(JSON.stringify(redact(data, opts), null, 2) + '\n');
       return 0;
     }
 
     if (csvMode) {
-      process.stdout.write(redactCsv(raw, opts) + '\n');
+      write(redactCsv(raw, opts) + '\n');
       return 0;
     }
 
-    process.stdout.write(redact(raw, opts));
+    write(redact(raw, opts));
     return 0;
   } catch (e) {
     process.stderr.write(`${(e as Error).message}\n`);
