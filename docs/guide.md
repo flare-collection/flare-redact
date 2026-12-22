@@ -1648,7 +1648,7 @@ Opt in with `enable`:
 | Detector / tag | Finds |
 |---|---|
 | `high_entropy` | long random-looking tokens of *any* format (entropy-based) |
-| `crypto` | Bitcoin & Ethereum addresses, BIP39 seed phrases |
+| `crypto` | Bitcoin, Ethereum & Nano (XNO) addresses, BIP39 seed phrases |
 | `finance` | SWIFT/BIC, US ABA routing numbers |
 | `vehicle` | VINs (checksum-validated) |
 | `network` | IPs, MAC addresses, coordinates, internal URLs |

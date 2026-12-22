@@ -1077,6 +1077,20 @@
     ],
     "redact": "wallet 0x5290***"
   },
+  "crypto/nano-address": {
+    "findings": [
+      {
+        "column": 5,
+        "confidence": 0.92,
+        "detector": "nano_address",
+        "end": 69,
+        "line": 1,
+        "risk": "high",
+        "start": 4
+      }
+    ],
+    "redact": "pay nano_3*** now"
+  },
   "digitalocean/oauth-token": {
     "findings": [
       {

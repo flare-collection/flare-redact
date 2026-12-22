@@ -18,6 +18,21 @@ test('crypto is opt-in and structural', () => {
   assert.equal(redact(eth, { enable: ['crypto'] }), '0x742d***');
 });
 
+test('a Nano (XNO) address is masked when crypto is on, near-misses are not', () => {
+  const nano = 'nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3';
+  assert.equal(redact(nano), nano); // off by default
+  assert.equal(redact('to ' + nano, { enable: ['crypto'] }), 'to nano_3***');
+  assert.equal(redact('xrb_' + nano.slice(5), { enable: ['crypto'] }), 'xrb_3t***');
+  for (const near of [
+    nano.slice(0, -1), // one character short
+    nano.slice(0, -1) + 'v', // v is not in Nano's alphabet
+    'nano_' + '2' + nano.slice(6), // must start with 1 or 3
+    'x' + nano, // glued to a word
+  ]) {
+    assert.equal(redact(near, { enable: ['crypto'] }), near);
+  }
+});
+
 test('a BIP39 seed phrase is masked, ordinary prose is not', () => {
   const seed = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
   assert.equal(redact(seed, { enable: ['crypto'] }), '[REDACTED SEED PHRASE]');

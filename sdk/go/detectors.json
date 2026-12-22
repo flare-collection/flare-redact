@@ -3136,6 +3136,26 @@
       "confidence": 0.92
     },
     {
+      "id": "nano_address",
+      "label": "Nano (XNO) address",
+      "why": "A wallet address — can identify a person and their holdings.",
+      "pattern": "(?:nano|xrb)_[13][13-9a-km-uw-z]{59}",
+      "boundary": {
+        "before": "word",
+        "after": "word"
+      },
+      "mask": {
+        "type": "keepPrefix",
+        "n": 6
+      },
+      "default": false,
+      "tags": [
+        "crypto"
+      ],
+      "risk": "high",
+      "confidence": 0.92
+    },
+    {
       "id": "aba_routing",
       "label": "US bank routing number",
       "why": "An ABA routing number identifies a US bank account.",
