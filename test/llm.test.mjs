@@ -238,3 +238,29 @@ test('wrapped clients keep placeholders across calls, so the prompt cache holds'
   await openai.chat.completions.create(chat);
   assert.equal(sent[1], sent[0]);
 });
+
+test('wrapAnthropic sends a held tail before content_block_stop, not after message_stop', async () => {
+  const client = {
+    messages: {
+      create: async () => (async function* () {
+        yield { type: 'message_start', message: { content: [] } };
+        yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } };
+        // A trailing "[" could start a placeholder, so the restorer holds it.
+        yield { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'See the list [' } };
+        yield { type: 'content_block_stop', index: 0 };
+        yield { type: 'message_delta', delta: { stop_reason: 'end_turn' } };
+        yield { type: 'message_stop' };
+      })(),
+    },
+  };
+  wrapAnthropic(client);
+  const stream = await client.messages.create({ stream: true, messages: [{ role: 'user', content: `mail ${EMAIL}` }] });
+  const events = [];
+  for await (const event of stream) events.push(event);
+  const types = events.map((event) => event.type);
+  const stop = types.indexOf('content_block_stop');
+  const text = events.slice(0, stop).map((event) => event.delta?.text ?? '').join('');
+  assert.equal(text, 'See the list [', 'the whole block text arrives before its stop event');
+  assert.equal(types.at(-1), 'message_stop', 'nothing follows message_stop');
+  assert.equal(types.filter((type) => type === 'content_block_delta').length, 2);
+});

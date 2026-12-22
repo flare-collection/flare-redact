@@ -43,14 +43,18 @@ import {
   type RouteConfig,
 } from './config.js';
 import {
+  BodyRefusedError,
+  decodeContentEncoding,
   isEventStream,
+  isNdjsonStream,
+  parseJsonBounded,
   parsePath,
-  redactBody,
+  redactRequestBody,
   restoreBody,
   streamRestorer,
   type ParsedPath,
 } from './body.js';
-import { requestsJsonOutput, SseEventTooLargeError, sseRestorer } from './sse.js';
+import { ndjsonRestorer, requestsJsonOutput, SseEventTooLargeError, sseRestorer } from './sse.js';
 import { AgentFlowStore, createLogger, Metrics, SessionStore, type Logger } from './runtime.js';
 
 const PACKAGE_VERSION: string = (() => {
@@ -200,7 +204,7 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
  * Read an upstream body the gateway must hold whole to restore it, failing
  * once it passes `maxBytes` instead of buffering whatever the upstream sends.
  */
-async function readUpstream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<string> {
+async function readUpstream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Buffer> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -214,8 +218,7 @@ async function readUpstream(stream: ReadableStream<Uint8Array>, maxBytes: number
     }
     chunks.push(value);
   }
-  // As Response.text() decodes: UTF-8, a leading byte order mark dropped.
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 
 // `BodyInit` only admits ArrayBuffer-backed views, while a Node Buffer is typed
@@ -341,13 +344,13 @@ export function createGateway(config: GatewayConfig): Gateway {
     const raw = (await readBody(req, config.limits.maxBodyBytes)).toString('utf8');
     if (!raw.trim()) return {};
     try {
-      const parsed: unknown = JSON.parse(raw);
+      const parsed: unknown = parseJsonBounded(raw);
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new HttpError(400, 'ERR_BAD_REQUEST', 'request body must be a JSON object');
       }
       return parsed as Record<string, unknown>;
     } catch (error) {
-      if (error instanceof HttpError) throw error;
+      if (error instanceof HttpError || error instanceof BodyRefusedError) throw error;
       throw new HttpError(400, 'ERR_BAD_JSON', 'request body is not valid JSON');
     }
   };
@@ -546,15 +549,6 @@ export function createGateway(config: GatewayConfig): Gateway {
   // The reverse proxy
   // ---------------------------------------------------------------------- //
 
-  /** Whether the caller asked for JSON output, so the streamed answer is JSON. */
-  const asksForJson = (raw: Buffer, contentType: string): boolean => {
-    if (!raw.length || !/json/i.test(contentType)) return false;
-    try {
-      return requestsJsonOutput(JSON.parse(raw.toString('utf8')));
-    } catch {
-      return false;
-    }
-  };
 
   const handleProxy = async (
     req: IncomingMessage,
@@ -576,26 +570,36 @@ export function createGateway(config: GatewayConfig): Gateway {
       ? createVault(stable ? { ...options, placeholderKey: placeholderKeyFor(req) } : options)
       : undefined;
 
+    // The bytes to forward. They stay the client's own, byte for byte, unless
+    // redaction changed something: a binary upload or a body in another
+    // charset is never decoded and re-encoded on the way through.
     let body: Buffer = raw;
+    // True when `body` was decompressed to be rewritten, so the client's
+    // Content-Encoding no longer describes it.
+    let decodedBody = false;
     let findings: readonly Finding[] = [];
+    // The request as JSON, when it was JSON: it says whether the answer is.
+    let requestJson: unknown;
 
     if (route.request.enabled && raw.length) {
-      const text = raw.toString('utf8');
-      if (config.auditFindings) {
-        try {
-          findings = policy.scan(contentType && /json/i.test(contentType) ? JSON.parse(text) : text);
-        } catch {
-          findings = policy.scan(text);
-        }
-        for (const finding of findings) metrics.finding(finding.detector);
-      }
-      const result = redactBody(text, {
+      // A compressed body is scanned decompressed: an encoding the gateway
+      // cannot undo is refused, never forwarded unscanned.
+      const decoded = decodeContentEncoding(raw, req.headers['content-encoding'], config.limits.maxBodyBytes);
+      const result = redactRequestBody(decoded, {
         contentType,
         nonJson: route.request.nonJson,
         redact: vault ? <T>(value: T) => vault.redact(value) : <T>(value: T) => policy.redact(value),
         ...(runtime.paths ? { paths: runtime.paths } : {}),
       });
-      body = Buffer.from(result.body, 'utf8');
+      requestJson = result.json;
+      if (config.auditFindings) {
+        findings = policy.scan(result.inspected);
+        for (const finding of findings) metrics.finding(finding.detector);
+      }
+      if (result.changed) {
+        body = result.body;
+        decodedBody = decoded !== raw;
+      }
     }
 
     const headers = new Headers();
@@ -604,6 +608,7 @@ export function createGateway(config: GatewayConfig): Gateway {
       if (HOP_BY_HOP.has(lower) || lower === 'host' || lower === 'content-length' || lower === 'accept-encoding') {
         continue;
       }
+      if (decodedBody && lower === 'content-encoding') continue;
       if (Array.isArray(value)) {
         for (const entry of value) headers.append(name, entry);
       } else if (value !== undefined) {
@@ -614,7 +619,7 @@ export function createGateway(config: GatewayConfig): Gateway {
 
     const method = req.method ?? 'GET';
     // Content-Length is deliberately not set: the body changed length during
-    // redaction, and the fetch implementation recomputes it from the buffer.
+    // redaction (or decompression), and fetch recomputes it from the buffer.
     const sendsBody = method !== 'GET' && method !== 'HEAD';
 
     const target = upstreamUrl(route, pathname, search);
@@ -659,18 +664,26 @@ export function createGateway(config: GatewayConfig): Gateway {
 
     const responseType = upstream.headers.get('content-type') ?? '';
     const streaming = isEventStream(responseType);
+    const ndjson = !streaming && isNdjsonStream(responseType) && route.response.streamEscape === 'json';
     const stream = upstream.body;
 
     try {
       if (!stream) {
         res.writeHead(upstream.status, responseHeaders).end();
-      } else if (vault && streaming) {
+      } else if (vault && (streaming || ndjson)) {
         res.writeHead(upstream.status, responseHeaders);
-        // `json` restores per SSE event and per streamed field, escaping for
-        // the field's own JSON (tool arguments) as well as for the frame.
-        const restorer = route.response.streamEscape === 'json'
-          ? sseRestorer(vault, { jsonOutput: asksForJson(raw, contentType), maxEventChars: config.limits.maxResponseBytes })
-          : streamRestorer(vault, route.response.streamEscape);
+        // `json` restores per SSE event (or NDJSON line) and per streamed
+        // field, escaping for the field's own JSON (tool arguments) as well as
+        // for the frame.
+        const eventOptions = {
+          jsonOutput: requestJson !== undefined && requestsJsonOutput(requestJson),
+          maxEventChars: config.limits.maxResponseBytes,
+        };
+        const restorer = ndjson
+          ? ndjsonRestorer(vault, eventOptions)
+          : route.response.streamEscape === 'json'
+            ? sseRestorer(vault, eventOptions)
+            : streamRestorer(vault, route.response.streamEscape);
         const decoder = new TextDecoder();
         const reader = stream.getReader();
         for (;;) {
@@ -686,11 +699,8 @@ export function createGateway(config: GatewayConfig): Gateway {
             // read, and stop reading the upstream.
             controller.abort();
             logger.error({ msg: 'streamed event too large', route: route.name, path: pathname });
-            const notice = `${error.emitted}event: error\ndata: ${JSON.stringify({
-              error: true,
-              code: 'ERR_RESPONSE_TOO_LARGE',
-              message: error.message,
-            })}\n\n`;
+            const problem = JSON.stringify({ error: true, code: 'ERR_RESPONSE_TOO_LARGE', message: error.message });
+            const notice = ndjson ? `${error.emitted}${problem}\n` : `${error.emitted}event: error\ndata: ${problem}\n\n`;
             const chunk = Buffer.from(notice, 'utf8');
             metrics.bytesOut += chunk.length;
             await writeChunk(res, chunk);
@@ -711,9 +721,12 @@ export function createGateway(config: GatewayConfig): Gateway {
         }
         res.end();
       } else if (vault) {
-        const text = await readUpstream(stream, config.limits.maxResponseBytes);
+        const bytes = await readUpstream(stream, config.limits.maxResponseBytes);
+        // As Response.text() decodes: UTF-8, a leading byte order mark dropped.
+        const text = new TextDecoder().decode(bytes);
         const restored = restoreBody(text, responseType, vault);
-        const chunk = Buffer.from(restored, 'utf8');
+        // Nothing restored: the upstream's own bytes, whatever their charset.
+        const chunk = restored === text ? bytes : Buffer.from(restored, 'utf8');
         metrics.bytesOut += chunk.length;
         res.writeHead(upstream.status, { ...responseHeaders, 'content-length': chunk.length }).end(chunk);
       } else {
@@ -775,6 +788,7 @@ export function createGateway(config: GatewayConfig): Gateway {
         // A redaction limit (a string longer than limits.maxInputLength, more
         // findings than limits.maxFindings) is the input's fault, not ours.
         if (error instanceof RedactionLimitError) error = new HttpError(413, error.code, error.message);
+        if (error instanceof BodyRefusedError) error = new HttpError(error.status, error.code, error.message);
         const status = error instanceof HttpError ? error.status : 500;
         const code = error instanceof HttpError ? error.code : 'ERR_INTERNAL';
         const message = error instanceof HttpError ? error.message : 'the gateway failed to handle this request';

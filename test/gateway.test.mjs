@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 
-import { createGateway, resolveConfig, configFromEnv, GatewayConfigError, parsePath, transformAtPaths, sseRestorer } from '../dist/gateway/index.js';
+import { createGateway, resolveConfig, configFromEnv, GatewayConfigError, parsePath, transformAtPaths, sseRestorer, ndjsonRestorer } from '../dist/gateway/index.js';
 import { createVault } from '../dist/index.js';
 
 /** An upstream that reflects what it received, so a test can assert on it. */
@@ -985,4 +985,346 @@ test('placeholder settings are validated and read from the environment', () => {
   assert.deepEqual(resolveConfig({ upstream: 'http://127.0.0.1:1' }).placeholders, { stable: true });
   const env = configFromEnv({ FLARE_GATEWAY_STABLE_PLACEHOLDERS: 'false', FLARE_GATEWAY_PLACEHOLDER_KEY: 'x'.repeat(16) });
   assert.deepEqual(env.placeholders, { stable: false, key: 'x'.repeat(16) });
+});
+
+// ------------------------------------------------------------------------ //
+// Bodies as bytes: content types, encodings, numbers, depth
+// ------------------------------------------------------------------------ //
+
+const GH_TOKEN = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+const ANY_PLACEHOLDER = /\[FR_[A-Z_]+_[0-9a-f]+\]/;
+
+/** An upstream that records the raw bytes and headers it got, and answers with `respond`. */
+async function capturingUpstream(respond) {
+  const seen = { body: undefined, headers: undefined };
+  const upstream = await startUpstream(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    seen.body = Buffer.concat(chunks);
+    seen.headers = req.headers;
+    if (respond) return respond(req, res, seen.body);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  return { upstream, seen };
+}
+
+test('a JSON body is redacted whatever its Content-Type says, or with none', async () => {
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const payload = JSON.stringify({ messages: [{ role: 'user', content: `token ${GH_TOKEN} mail ada@example.com` }] });
+      // fetch labels a string body text/plain;charset=UTF-8.
+      await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: payload });
+      assert.match(String(seen.headers['content-type']), /^text\/plain/);
+      assert.ok(!seen.body.toString('utf8').includes(GH_TOKEN), 'text/plain JSON must be redacted');
+      assert.ok(!seen.body.toString('utf8').includes('ada@example.com'));
+      assert.match(JSON.parse(seen.body.toString('utf8')).messages[0].content, ANY_PLACEHOLDER);
+
+      // A byte body carries no Content-Type at all.
+      await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: new Uint8Array(Buffer.from(payload)) });
+      assert.equal(seen.headers['content-type'], undefined);
+      assert.ok(!seen.body.toString('utf8').includes(GH_TOKEN), 'a JSON body with no type must be redacted');
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('multipart: text fields are redacted, a binary file part keeps every byte', async () => {
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const audio = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x81, 0x41, 0xc3, 0x28, 0x0d, 0x0a, 0x2d, 0x2d]);
+      const form = new FormData();
+      form.append('model', 'whisper-1');
+      form.append('prompt', `my token ${GH_TOKEN} and ada@example.com`);
+      form.append('file', new Blob([audio], { type: 'audio/wav' }), 'a.wav');
+      form.append('notes', new Blob([`{"owner":"ada@example.com","n":12345678901234567890}`], { type: 'application/octet-stream' }), 'notes.json');
+      const response = await fetch(`${base}/v1/audio/transcriptions`, { method: 'POST', body: form });
+      assert.equal(response.status, 200);
+      const latin = seen.body.toString('latin1');
+      assert.ok(!latin.includes(GH_TOKEN), 'the prompt field must be redacted');
+      assert.ok(!latin.includes('ada@example.com'), 'a JSON file part must be redacted');
+      assert.ok(latin.includes('whisper-1'));
+      assert.ok(latin.includes('"n":12345678901234567890'), 'numbers in a JSON part keep their text');
+      assert.ok(seen.body.includes(audio), 'the audio bytes reach the upstream unchanged');
+      // The upstream can still read the form.
+      const parsed = await new Response(seen.body, { headers: { 'content-type': seen.headers['content-type'] } }).formData();
+      assert.equal(parsed.get('model'), 'whisper-1');
+      assert.match(parsed.get('prompt'), ANY_PLACEHOLDER);
+      assert.deepEqual(Buffer.from(await parsed.get('file').arrayBuffer()), audio);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('a body the gateway does not rewrite is forwarded byte for byte', async () => {
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const binary = Buffer.from([0x00, 0xff, 0xfe, 0x80, 0x81, 0x41, 0xc3, 0x28]);
+      await fetch(`${base}/v1/audio/speech`, { method: 'POST', body: binary, headers: { 'content-type': 'application/octet-stream' } });
+      assert.deepEqual(seen.body, binary);
+      // Latin-1 text with nothing to redact keeps its bytes too.
+      const latin = Buffer.from('caf\xe9 cr\xe8me', 'latin1');
+      await fetch(`${base}/v1/notes`, { method: 'POST', body: latin, headers: { 'content-type': 'text/plain; charset=iso-8859-1' } });
+      assert.deepEqual(seen.body, latin);
+      // So does JSON with nothing in it to redact: no reformatting.
+      const json = Buffer.from('{ "model" : "gpt-4o",\n  "temperature": 1.0 }');
+      await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: json, headers: { 'content-type': 'application/json' } });
+      assert.deepEqual(seen.body, json);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('a compressed body is decoded, redacted and forwarded decoded; an unknown encoding is refused', async () => {
+  const { gzipSync, deflateSync, brotliCompressSync } = await import('node:zlib');
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const payload = JSON.stringify({ messages: [{ role: 'user', content: `my token ${GH_TOKEN}` }] });
+      for (const [encoding, compress] of [['gzip', gzipSync], ['deflate', deflateSync], ['br', brotliCompressSync]]) {
+        seen.body = undefined;
+        const response = await fetch(`${base}/v1/chat/completions`, {
+          method: 'POST',
+          body: compress(Buffer.from(payload)),
+          headers: { 'content-type': 'application/json', 'content-encoding': encoding },
+        });
+        assert.equal(response.status, 200, encoding);
+        assert.equal(seen.headers['content-encoding'], undefined, `${encoding}: the header goes with the encoding`);
+        assert.equal(Number(seen.headers['content-length']), seen.body.length);
+        const forwarded = JSON.parse(seen.body.toString('utf8'));
+        assert.match(forwarded.messages[0].content, ANY_PLACEHOLDER, encoding);
+        assert.ok(!seen.body.toString('utf8').includes(GH_TOKEN), encoding);
+      }
+
+      seen.body = undefined;
+      const unknown = await fetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        body: Buffer.from(payload),
+        headers: { 'content-type': 'application/json', 'content-encoding': 'compress' },
+      });
+      assert.equal(unknown.status, 415);
+      assert.equal((await unknown.json()).code, 'ERR_UNSUPPORTED_ENCODING');
+      assert.equal(seen.body, undefined, 'nothing reaches the upstream');
+
+      const broken = await fetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        body: Buffer.from('not gzip at all'),
+        headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+      });
+      assert.equal(broken.status, 400);
+      assert.equal((await broken.json()).code, 'ERR_BAD_ENCODING');
+      assert.equal(seen.body, undefined);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('a decompressed body is held to maxBodyBytes', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent', limits: { maxBodyBytes: 4096 } }, async (base) => {
+      const bomb = gzipSync(Buffer.from(JSON.stringify({ input: 'a'.repeat(100_000) })));
+      assert.ok(bomb.length < 4096);
+      const response = await fetch(`${base}/v1/embeddings`, {
+        method: 'POST',
+        body: bomb,
+        headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+      });
+      assert.equal(response.status, 413);
+      assert.equal(seen.body, undefined);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('large numbers reach the upstream and come back as written', async () => {
+  const { upstream, seen } = await capturingUpstream((req, res, body) => {
+    const placeholder = ANY_PLACEHOLDER.exec(body.toString('utf8'))?.[0] ?? 'none';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(`{"id":98765432109876543210,"score":1.50,"text":"to ${placeholder}"}`);
+  });
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      // Nothing to redact: the original bytes.
+      const plain = '{"seed":12345678901234567890,"messages":[{"role":"user","content":"hi"}]}';
+      await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: plain, headers: { 'content-type': 'application/json' } });
+      assert.equal(seen.body.toString('utf8'), plain);
+
+      // Something redacted: the numbers still keep their text.
+      const response = await fetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        body: '{"seed":12345678901234567890,"max":1e3,"messages":[{"role":"user","content":"mail ada@example.com"}]}',
+        headers: { 'content-type': 'application/json' },
+      });
+      const sent = seen.body.toString('utf8');
+      assert.ok(sent.includes('"seed":12345678901234567890'), sent);
+      assert.ok(sent.includes('"max":1e3'), sent);
+      assert.ok(!sent.includes('ada@example.com'));
+      const answer = await response.text();
+      assert.ok(answer.includes('"id":98765432109876543210'), answer);
+      assert.ok(answer.includes('"score":1.50'), answer);
+      assert.ok(answer.includes('to ada@example.com'), answer);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('JSON nested past the depth limit is a 413, never a 500', async () => {
+  const { upstream, seen } = await capturingUpstream();
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const deep = '['.repeat(2000) + '"ada@example.com"' + ']'.repeat(2000);
+      const proxied = await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: deep, headers: { 'content-type': 'application/json' } });
+      assert.equal(proxied.status, 413);
+      assert.equal((await proxied.json()).code, 'ERR_JSON_TOO_DEEP');
+      assert.equal(seen.body, undefined, 'nothing reaches the upstream');
+
+      const api = await fetch(`${base}/v1/redact`, { method: 'POST', body: `{"input":${deep}}`, headers: { 'content-type': 'application/json' } });
+      assert.equal(api.status, 413);
+      assert.equal((await api.json()).code, 'ERR_JSON_TOO_DEEP');
+
+      // Nesting a real payload uses is fine.
+      const nested = '{"input":' + '['.repeat(100) + '"ada@example.com"' + ']'.repeat(100) + '}';
+      const ok = await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: nested, headers: { 'content-type': 'application/json' } });
+      assert.equal(ok.status, 200);
+      assert.ok(!seen.body.toString('utf8').includes('ada@example.com'));
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+// ------------------------------------------------------------------------ //
+// Streams: pings, Gemini, CR line endings, NDJSON
+// ------------------------------------------------------------------------ //
+
+/** A vault holding one placeholder for an original that needs JSON escaping. */
+function quotedVault() {
+  const vault = createVault();
+  vault.redact({ password: 'pa"ss\\word', mail: 'ada.lovelace@example.com' });
+  const entries = vault.entries();
+  const [mailPlaceholder, mail] = entries.find(([, original]) => original.includes('@'));
+  return { vault, mailPlaceholder, mail };
+}
+
+const sse = (payload) => `data: ${JSON.stringify(payload)}\n\n`;
+const runRestorer = (restorer, chunks) => chunks.map((chunk) => restorer.push(chunk)).join('') + restorer.flush();
+const sseData = (out) => out.split(/\r\n\r\n|\n\n|\r\r/).filter((block) => block.includes('data:'))
+  .map((block) => block.split(/\r\n|\r|\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n'));
+
+test('SSE: an Anthropic ping between two deltas does not end the open text', () => {
+  const { vault, mailPlaceholder, mail } = quotedVault();
+  const a = mailPlaceholder.slice(0, 9);
+  const b = mailPlaceholder.slice(9);
+  const out = runRestorer(sseRestorer(vault), [
+    sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `hi ${a}` } }),
+    `event: ping\n${sse({ type: 'ping' })}`,
+    sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `${b} ok` } }),
+    sse({ type: 'content_block_stop', index: 0 }),
+    sse({ type: 'message_stop' }),
+  ]);
+  const events = sseData(out).map((data) => JSON.parse(data));
+  const text = events.filter((event) => event.type === 'content_block_delta').map((event) => event.delta.text).join('');
+  assert.equal(text, `hi ${mail} ok`);
+  assert.ok(!out.includes(a), 'no piece of the placeholder reaches the client');
+  const types = events.map((event) => event.type);
+  assert.ok(types.lastIndexOf('content_block_delta') < types.indexOf('content_block_stop'), 'the text ends before its block');
+});
+
+test('SSE: a held tail goes out before content_block_stop', () => {
+  const { vault } = quotedVault();
+  const out = runRestorer(sseRestorer(vault), [
+    sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'See the list [' } }),
+    sse({ type: 'content_block_stop', index: 0 }),
+    sse({ type: 'message_stop' }),
+  ]);
+  const types = sseData(out).map((data) => JSON.parse(data).type);
+  assert.deepEqual(types, ['content_block_delta', 'content_block_delta', 'content_block_stop', 'message_stop']);
+});
+
+test('SSE: Gemini candidates[].content.parts[].text is restored across events', () => {
+  const { vault, mailPlaceholder, mail } = quotedVault();
+  const a = mailPlaceholder.slice(0, 9);
+  const b = mailPlaceholder.slice(9);
+  const chunk = (text, extra = {}) => sse({ candidates: [{ content: { parts: [{ text }], role: 'model' }, index: 0, ...extra }] });
+  const out = runRestorer(sseRestorer(vault), [chunk(`hi ${a}`), chunk(`${b} ok [`), chunk('', { finishReason: 'STOP' })]);
+  const events = sseData(out).map((data) => JSON.parse(data));
+  assert.equal(events.length, 3, 'the held tail rides on the finishing chunk');
+  assert.equal(events.map((event) => event.candidates[0].content.parts[0].text).join(''), `hi ${mail} ok [`);
+  assert.equal(events[2].candidates[0].finishReason, 'STOP');
+});
+
+test('SSE: CR-only line endings end events as the spec says', () => {
+  const { vault, mailPlaceholder, mail } = quotedVault();
+  const restorer = sseRestorer(vault);
+  const event = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: `hi ${mailPlaceholder}` } }] })}\r\r`;
+  // Restored as soon as the event ends, not held until the stream closes.
+  const first = restorer.push(event);
+  assert.ok(first.includes(mail), JSON.stringify(first));
+  assert.ok(first.endsWith('\r\r'));
+  const rest = restorer.push('data: [DONE]\r\r') + restorer.flush();
+  assert.equal(rest, 'data: [DONE]\r\r');
+  // A CRLF split across two chunks is still one line end, not two.
+  const split = sseRestorer(vault);
+  const out = split.push(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: mailPlaceholder } }] })}\r\n\r`)
+    + split.push('\ndata: [DONE]\r\n\r\n') + split.flush();
+  assert.equal(sseData(out).length, 2);
+  assert.ok(!/\r\n\r\n\n/.test(out), 'no stray line break');
+});
+
+test('NDJSON (Ollama): a placeholder split across lines is restored, escaped for JSON', () => {
+  const { vault, mailPlaceholder } = quotedVault();
+  const passwordPlaceholder = vault.entries().find(([, original]) => original.includes('"'))[0];
+  const line = (content, done = false) => `${JSON.stringify({ model: 'llama3', message: { role: 'assistant', content }, done })}\n`;
+  const restorer = ndjsonRestorer(vault);
+  const text = `pw ${passwordPlaceholder} to ${mailPlaceholder} [`;
+  const cut = text.indexOf(mailPlaceholder) + 6;
+  const out = runRestorer(restorer, [line(text.slice(0, cut)), line(text.slice(cut)), line('', true)]);
+  const lines = out.trim().split('\n').map((entry) => JSON.parse(entry));
+  assert.equal(lines.length, 3);
+  assert.equal(lines.map((entry) => entry.message.content).join(''), 'pw pa"ss\\word to ada.lovelace@example.com [');
+  assert.equal(lines.at(-1).done, true, 'the done line stays last and carries the tail');
+});
+
+test('NDJSON responses stream through the gateway restored line by line', async () => {
+  const upstream = await startUpstream(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const placeholder = ANY_PLACEHOLDER.exec(Buffer.concat(chunks).toString('utf8'))[0];
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    const line = (content, done = false) => `${JSON.stringify({ model: 'llama3', message: { role: 'assistant', content }, done })}\n`;
+    res.write(line(`write to ${placeholder.slice(0, 8)}`));
+    res.write(line(`${placeholder.slice(8)} now`));
+    res.end(line('', true));
+  });
+  try {
+    await withGateway({ listen: { port: 0 }, upstream: upstream.origin, log: 'silent' }, async (base) => {
+      const response = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        body: JSON.stringify({ model: 'llama3', messages: [{ role: 'user', content: 'mail ada@example.com' }] }),
+      });
+      const lines = (await response.text()).trim().split('\n').map((entry) => JSON.parse(entry));
+      assert.equal(lines.map((entry) => entry.message.content).join(''), 'write to ada@example.com now');
+      assert.equal(lines.at(-1).done, true);
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
+test('a streamed event nested past the depth limit is restored as text, not thrown', () => {
+  const { vault, mailPlaceholder, mail } = quotedVault();
+  const deep = '['.repeat(3000) + JSON.stringify(mailPlaceholder) + ']'.repeat(3000);
+  const out = runRestorer(sseRestorer(vault), [`data: ${deep}\n\n`]);
+  assert.ok(out.includes(JSON.stringify(mail)));
 });
