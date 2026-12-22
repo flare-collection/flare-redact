@@ -57,3 +57,49 @@ test('pseudonymize keeps the digit groups of a card', () => {
   assert.match(out, /^\d{4} \d{4} \d{4} \d{4}$/);
   assert.notEqual(out, '4242 4242 4242 4242');
 });
+
+test('restore with thousands of vault entries does not freeze the event loop', async () => {
+  // One regex alternation of every placeholder took V8 over 30 s to compile
+  // for 5000 entries, on the first restore() call.
+  const { buildStreamRestore } = await import('../dist/index.js');
+  const v = createVault();
+  const emails = Array.from({ length: 5000 }, (_, i) => `user${i}@example.com`);
+  const redacted = v.redact(emails.join(' '));
+  assert.equal(v.size, 5000);
+  let t = performance.now();
+  assert.equal(v.restore('short answer'), 'short answer');
+  assert.equal(v.restore(redacted), emails.join(' '));
+  assert.ok(performance.now() - t < 1000, `restore took ${performance.now() - t} ms`);
+  const [placeholder, original] = v.entries()[4999];
+  const stream = buildStreamRestore(v.entries());
+  t = performance.now();
+  let out = '';
+  for (let i = 0; i < 2000; i++) out += stream.push('tok [');
+  out += stream.push(placeholder.slice(0, 7)) + stream.push(placeholder.slice(7) + ' end') + stream.flush();
+  assert.ok(performance.now() - t < 1000, `stream restore took ${performance.now() - t} ms`);
+  assert.equal(out, 'tok ['.repeat(2000) + original + ' end');
+});
+
+test('restore keeps longest-match semantics for custom and prefix-like placeholders', async () => {
+  const { buildRestore, buildStreamRestore } = await import('../dist/index.js');
+  const entries = [['<A>', 'one'], ['<A>>', 'two'], ['$&', 'dollar'], ['x', 'X'], ['xy', 'XY'], ['<A', 'partial']];
+  const text = '<A>> <A> <A <<A>>> $&$1 xxy x';
+  assert.equal(buildRestore(entries)(text), 'two one partial <two> dollar$1 XXY X');
+  for (let size = 1; size <= 4; size++) {
+    const stream = buildStreamRestore(entries);
+    let out = '';
+    for (let i = 0; i < text.length; i += size) out += stream.push(text.slice(i, i + size));
+    assert.equal(out + stream.flush(), buildRestore(entries)(text), `chunk size ${size}`);
+  }
+  // A readable placeholder that is a prefix of another is not cut short.
+  const readable = createVault({ placeholderStyle: 'readable' });
+  const many = Array.from({ length: 12 }, (_, i) => `u${i}@corp.com`);
+  const red = readable.redact(many.join(' '));
+  assert.match(red, /\[EMAIL_1\] .*\[EMAIL_10\]/);
+  assert.equal(readable.restore(red), many.join(' '));
+  // A custom placeholder function with no brackets at all.
+  const custom = createVault({ placeholder: (id, n) => `${id}#${n}` });
+  const c = custom.redact('mail a@corp.com and b@corp.com');
+  assert.equal(c, 'mail email#1 and email#2');
+  assert.equal(custom.restore('email#2, email#1, email#3'), 'b@corp.com, a@corp.com, email#3');
+});

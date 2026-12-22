@@ -354,16 +354,30 @@ function captureOffset(m: RegExpExecArray, group: number, value: string): number
   return m[0].indexOf(value);
 }
 
+/**
+ * Characters that print as nothing and are removed before matching: every
+ * format character (General_Category Cf: zero-width spaces and joiners, the
+ * soft hyphen, bidi marks and controls, invisible operators, tags) plus U+034F
+ * COMBINING GRAPHEME JOINER and U+180E MONGOLIAN VOWEL SEPARATOR, which are not
+ * Cf but are just as invisible. Pasted inside a token they would otherwise
+ * break the match and let it through.
+ */
+const INVISIBLE = /[\p{Cf}\u034F\u180E]/u;
+const INVISIBLE_ALL = /[\p{Cf}\u034F\u180E]/gu;
+
 function normalizedView(text: string): { text: string; sourceIndex?: number[] } {
-  if (!/[\u200B\u200C\u200D\u2060\uFEFF]/.test(text)) return { text };
+  if (!INVISIBLE.test(text)) return { text };
   let normalized = '';
+  // sourceIndex[i] is the offset in `text` of code unit i of `normalized`.
   const sourceIndex: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code === 0x200b || code === 0x200c || code === 0x200d || code === 0x2060 || code === 0xfeff) continue;
-    normalized += text[i]!;
-    sourceIndex.push(i);
+  let kept = 0;
+  for (const m of text.matchAll(INVISIBLE_ALL)) {
+    for (let i = kept; i < m.index; i++) sourceIndex.push(i);
+    normalized += text.slice(kept, m.index);
+    kept = m.index + m[0].length;
   }
+  for (let i = kept; i < text.length; i++) sourceIndex.push(i);
+  normalized += text.slice(kept);
   return { text: normalized, sourceIndex };
 }
 
