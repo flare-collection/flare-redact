@@ -88,7 +88,7 @@ native and fast:
 | Token | Meaning | JavaScript | Python | Go | Rust | Java | .NET |
 |---|---|---|---|---|---|---|---|
 | `{{ANY}}` | any single character, including line terminators | `[\s\S]` | `[\s\S]` | `(?s:.)` | `(?s:.)` | `(?s:.)` | a surrogate pair, or one unit that does not start a pair |
-| `{{L}}` | any single Unicode letter | `\p{L}` | `[^\W\d_]` | `\p{L}` | `\p{L}` | `\p{L}` | `\p{L}`, or a surrogate pair from the astral letters |
+| `{{L}}` | any single Unicode letter | `\p{L}` | `[^\W\d_]` less No and Nl | `\p{L}` | `\p{L}` | `\p{L}` | `\p{L}`, or a surrogate pair from the astral letters |
 
 `{{L}}` must not appear inside a character class — write `(?:{{L}}|[0-9.-])`
 instead of `[{{L}}0-9.-]`. This is what lets the Python engine expand it to the
@@ -430,10 +430,13 @@ deriveBytes(secret, context, n):
   `<number> <street> Street`; anything else falls back to `pseudonym`.
 
 Indexing is by **Unicode scalar value** in Python, Go and Rust, and by UTF-16 code
-unit in JavaScript, Java and .NET. Because the alphabets are ASCII and non-ASCII characters are
-passed through unchanged, the outputs agree for all inputs. The `deriveBytes`
-length is the length in the engine's own unit; a pack that needs cross-language
-identical pseudonyms for astral-plane input should mask those detectors instead.
+unit in JavaScript, Java and .NET. The alphabets are ASCII and non-ASCII
+characters are passed through unchanged, so the outputs agree for every input
+without an astral-plane character (one outside the Basic Multilingual Plane).
+After such a character the two groups advance the keystream by different
+amounts and the rest of the value differs. The `deriveBytes` length is the
+length in the engine's own unit; a pack that needs cross-language identical
+pseudonyms for astral-plane input should mask those detectors instead.
 
 ## 9. Sensitive keys, allowlists and terms
 
@@ -550,10 +553,23 @@ Finding paths use the host language's natural notation: `user.contact.email`,
 order in which a vault mints placeholders. Sequences are visited in index order.
 Mappings are visited in insertion order where the language preserves it
 (JavaScript objects, Python dicts, `serde_json::Map` with `preserve_order`) and
-in ascending key order where it does not (Go maps). The conformance corpus only
-contains mappings whose insertion order already equals their sorted key order, so
-the two rules cannot disagree on a conforming input; outside the corpus, treat
-mapping traversal order as unspecified and do not depend on it.
+in ascending key order where it does not (Go maps). JavaScript objects are an
+exception to insertion order: they list integer-like keys (`"2"`, `"10"`) first,
+in numeric order. The conformance corpus only contains mappings whose insertion
+order already equals their sorted key order and has no integer-like keys, so the
+rules cannot disagree on it; outside the corpus, treat mapping traversal order as
+unspecified and do not depend on it.
+
+Numbers come from the host's JSON parser. JavaScript and Go read every number as
+a 64-bit float, so an integer above 2^53 under a sensitive key is hashed or
+stored in a vault as its rounded value there and exactly elsewhere. Send such ids
+as strings when engines must agree.
+
+**Empty strings in typed options.** Go's `Options.Mask` and `Term.Replace`, and
+Rust's `Term::replace`, are plain strings in which empty means "not set", so an
+empty mask or term replacement gives `***` there and deletes the match in the
+other engines. Go's `Finding.Value` is omitted when empty, so an empty value
+under `includeValues` has no `value` field in Go.
 
 ## 11. Vaults and reversible redaction
 
