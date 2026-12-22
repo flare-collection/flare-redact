@@ -14,9 +14,16 @@ import { redact, type RedactOptions } from './index.js';
  *   });
  */
 export function winstonRedact(opts: RedactOptions = {}) {
-  return (info: Record<string, unknown>): Record<string, unknown> => {
+  return <T extends object>(input: T): T => {
+    const info = input as unknown as Record<string, unknown>;
+    // Redact the fields as one object, not one by one: the key-name rule
+    // (`password`, `apiKey`) needs the key, and a lone value has none.
+    const fields: Record<string, unknown> = {};
+    for (const key of Object.keys(info)) fields[key] = info[key];
+    const clean = redact(fields, opts) as Record<string, unknown>;
     for (const key of Object.keys(info)) {
-      info[key] = redact(info[key], opts);
+      if (Object.prototype.hasOwnProperty.call(clean, key)) info[key] = clean[key];
+      else delete info[key];
     }
     // Formats placed after this one read two more things: format.splat()
     // interpolates and merges the raw arguments kept under Symbol.for('splat'),
@@ -29,8 +36,19 @@ export function winstonRedact(opts: RedactOptions = {}) {
         if (typeof info[key] === 'string') info[key] = redact(info[key], opts);
       }
     }
-    return info;
+    return input;
   };
+}
+
+/**
+ * The same transform as a ready winston format, for `format.combine`:
+ *
+ *   format: winston.format.combine(winstonFormat(winston), winston.format.json())
+ *
+ * winston is passed in so this module does not import it.
+ */
+export function winstonFormat<F>(winston: { format: (fn: never) => () => F }, opts: RedactOptions = {}): F {
+  return winston.format(winstonRedact(opts) as never)();
 }
 
 const SPLAT = Symbol.for('splat');

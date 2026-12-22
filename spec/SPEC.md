@@ -88,7 +88,7 @@ native and fast:
 | Token | Meaning | JavaScript | Python | Go | Rust | Java | .NET |
 |---|---|---|---|---|---|---|---|
 | `{{ANY}}` | any single character, including line terminators | `[\s\S]` | `[\s\S]` | `(?s:.)` | `(?s:.)` | `(?s:.)` | a surrogate pair, or one unit that does not start a pair |
-| `{{L}}` | any single Unicode letter | `\p{L}` | `[^\W\d_]` | `\p{L}` | `\p{L}` | `\p{L}` | `\p{L}`, or a surrogate pair from the astral letters |
+| `{{L}}` | any single Unicode letter | `\p{L}` | `[^\W\d_]` less No and Nl | `\p{L}` | `\p{L}` | `\p{L}` | `\p{L}`, or a surrogate pair from the astral letters |
 
 `{{L}}` must not appear inside a character class — write `(?:{{L}}|[0-9.-])`
 instead of `[{{L}}0-9.-]`. This is what lets the Python engine expand it to the
@@ -183,6 +183,14 @@ two agree.
 `{"before": "word", "after": "word"}` is the portable spelling of `\b…\b` for a
 pattern that starts and ends with a word character.
 
+**Escapes.** For every detector, boundary or not: when a span starts with one
+of `b`, `f`, `n`, `r`, `t`, the character before it is a backslash preceded by an
+even number of further backslashes, and the span's second character is in
+`word`, the span starts one character later, and the `before` boundary counts as
+met. In JSON text `Contacts:\nada@example.com` is a newline and
+`ada@example.com`, not `nada@example.com`; reject and validators see the shorter
+span.
+
 ### 3.2 `reject`
 
 Prefix patterns evaluated against the captured value. Any match discards the
@@ -252,8 +260,12 @@ span. See [§6](#6-confidence).
 
 For a subject string *S* and a resolved, ordered detector list *D*:
 
-1. **Zero-width normalisation.** If *S* contains any of `U+200B U+200C U+200D
-   U+2060 U+FEFF`, build *S′* with those removed plus an index map back to *S*.
+1. **Invisible-character normalisation.** If *S* contains any character of
+   General_Category Cf (zero-width spaces and joiners, the soft hyphen, bidi
+   marks and isolates, invisible operators, tag characters), or U+034F or
+   U+180E, build *S′* with those removed, whole code points, plus an index map
+   back to *S*. Engines use their own Unicode version, so a character added to Cf
+   recently may be stripped by one and not another.
    Otherwise *S′* = *S*. All matching happens on *S′*; every offset reported is
    translated back to *S*, and the reported value is the slice of *S* — so
    `p a s​s w o r d` is caught and the original characters are what get
@@ -422,10 +434,13 @@ deriveBytes(secret, context, n):
   `<number> <street> Street`; anything else falls back to `pseudonym`.
 
 Indexing is by **Unicode scalar value** in Python, Go and Rust, and by UTF-16 code
-unit in JavaScript, Java and .NET. Because the alphabets are ASCII and non-ASCII characters are
-passed through unchanged, the outputs agree for all inputs. The `deriveBytes`
-length is the length in the engine's own unit; a pack that needs cross-language
-identical pseudonyms for astral-plane input should mask those detectors instead.
+unit in JavaScript, Java and .NET. The alphabets are ASCII and non-ASCII
+characters are passed through unchanged, so the outputs agree for every input
+without an astral-plane character (one outside the Basic Multilingual Plane).
+After such a character the two groups advance the keystream by different
+amounts and the rest of the value differs. The `deriveBytes` length is the
+length in the engine's own unit; a pack that needs cross-language identical
+pseudonyms for astral-plane input should mask those detectors instead.
 
 ## 9. Sensitive keys, allowlists and terms
 
@@ -501,7 +516,7 @@ identical pseudonyms for astral-plane input should mask those detectors instead.
   the sensitive position: engines that preserve shared references keep one
   copy for each.
 - **`allow`** — exact values (or a host regular expression) that are never
-  redacted. Tested against the raw slice *and* against the zero-width-normalised
+  redacted. Tested against the raw slice *and* against the invisible-character-normalised
   slice, so `​`-padded look-alikes cannot slip past an allowlist entry.
 - **`terms`**: host-supplied literals, reported as detector `custom_term` and
   prepended to the detector list, so they take part in overlap resolution like any
@@ -542,10 +557,23 @@ Finding paths use the host language's natural notation: `user.contact.email`,
 order in which a vault mints placeholders. Sequences are visited in index order.
 Mappings are visited in insertion order where the language preserves it
 (JavaScript objects, Python dicts, `serde_json::Map` with `preserve_order`) and
-in ascending key order where it does not (Go maps). The conformance corpus only
-contains mappings whose insertion order already equals their sorted key order, so
-the two rules cannot disagree on a conforming input; outside the corpus, treat
-mapping traversal order as unspecified and do not depend on it.
+in ascending key order where it does not (Go maps). JavaScript objects are an
+exception to insertion order: they list integer-like keys (`"2"`, `"10"`) first,
+in numeric order. The conformance corpus only contains mappings whose insertion
+order already equals their sorted key order and has no integer-like keys, so the
+rules cannot disagree on it; outside the corpus, treat mapping traversal order as
+unspecified and do not depend on it.
+
+Numbers come from the host's JSON parser. JavaScript and Go read every number as
+a 64-bit float, so an integer above 2^53 under a sensitive key is hashed or
+stored in a vault as its rounded value there and exactly elsewhere. Send such ids
+as strings when engines must agree.
+
+**Empty strings in typed options.** Go's `Options.Mask` and `Term.Replace`, and
+Rust's `Term::replace`, are plain strings in which empty means "not set", so an
+empty mask or term replacement gives `***` there and deletes the match in the
+other engines. Go's `Finding.Value` is omitted when empty, so an empty value
+under `includeValues` has no `value` field in Go.
 
 ## 11. Vaults and reversible redaction
 

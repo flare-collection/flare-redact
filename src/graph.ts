@@ -1,4 +1,23 @@
+import { RedactionLimitError } from './engine.js';
+
 const INDEX = /^(?:0|[1-9][0-9]*)$/;
+
+/**
+ * How many objects deep a walk goes before it gives up with a
+ * RedactionLimitError. Real data is a few dozen levels deep at most; past a
+ * few hundred, the recursion would run out of call stack (around 900 levels of
+ * plain objects with Node's default stack) and throw a bare RangeError.
+ */
+export const MAX_GRAPH_DEPTH = 500;
+
+/** The error a walk throws past {@link MAX_GRAPH_DEPTH}. */
+export const graphTooDeep = (): RedactionLimitError =>
+  new RedactionLimitError(`Input is nested more than ${MAX_GRAPH_DEPTH} levels deep, the limit for redacting an object graph.`);
+
+/** A native stack overflow: V8 and JavaScriptCore throw a RangeError, SpiderMonkey an InternalError. */
+const isStackOverflow = (error: unknown): boolean =>
+  error instanceof Error
+  && ((error instanceof RangeError && /call stack/i.test(error.message)) || (error.name === 'InternalError' && /recursion/i.test(error.message)));
 
 type StringMapper = (value: string) => string;
 
@@ -208,7 +227,7 @@ export function mapGraph(
 
   const hotText = (text: string): string => rule?.replace(text) ?? mapString(text);
 
-  const walk = (value: unknown, hot = false): unknown => {
+  const walk = (value: unknown, hot = false, depth = 0): unknown => {
     if (typeof value === 'string') return hot ? hotText(value) : mapString(value);
     if (hot && (typeof value === 'number' || typeof value === 'bigint')) {
       return rule?.replace(numberText(value)) ?? value;
@@ -219,6 +238,7 @@ export function mapGraph(
       return rule?.replace(printedText(value)) ?? value;
     }
     if (!value || typeof value !== 'object') return value;
+    if (depth >= MAX_GRAPH_DEPTH) throw graphTooDeep();
     const cache = hot ? seenHot : seen;
     // Plain objects are most of what a log record holds. Their prototype is
     // Object.prototype or null, so no instanceof check below can be true for
@@ -229,7 +249,7 @@ export function mapGraph(
       if (cached !== undefined) return cached;
       const out = Object.create(proto) as Record<PropertyKey, unknown>;
       cache.set(value, out);
-      copyEnumerable(value, out, walk, hot, rule);
+      copyEnumerable(value, out, walk, hot, depth + 1, rule);
       return out;
     }
     if (value instanceof PathHit) return value.value;
@@ -259,9 +279,9 @@ export function mapGraph(
           ? { stack: { value: text(value.stack), writable: true, configurable: true } }
           : {}),
       });
-      copyEnumerable(value, out, walk, hot, rule);
+      copyEnumerable(value, out, walk, hot, depth + 1, rule);
       for (const [key, descriptor] of errorChain(value)) {
-        Object.defineProperty(out, key, { ...descriptor, value: walk(descriptor.value, hot) });
+        Object.defineProperty(out, key, { ...descriptor, value: walk(descriptor.value, hot, depth + 1) });
       }
       return out;
     }
@@ -277,7 +297,7 @@ export function mapGraph(
 
     const view = slotView(value);
     if (view) {
-      const out = fromSlotView(value, walk(view, hot));
+      const out = fromSlotView(value, walk(view, hot, depth + 1));
       cache.set(value, out);
       return out;
     }
@@ -287,7 +307,7 @@ export function mapGraph(
       cache.set(value, out);
       for (const [key, entry] of value) {
         const sensitive = hot || (typeof key === 'string' && rule !== undefined && rule.matches(key));
-        out.set(walk(key), walk(entry, sensitive));
+        out.set(walk(key, false, depth + 1), walk(entry, sensitive, depth + 1));
       }
       return out;
     }
@@ -295,7 +315,7 @@ export function mapGraph(
     if (value instanceof Set) {
       const out = new Set<unknown>();
       cache.set(value, out);
-      for (const entry of value) out.add(walk(entry, hot));
+      for (const entry of value) out.add(walk(entry, hot, depth + 1));
       return out;
     }
 
@@ -303,26 +323,34 @@ export function mapGraph(
       const out: unknown[] = new Array(value.length);
       cache.set(value, out);
       for (let i = 0; i < value.length; i++) {
-        if (Object.prototype.hasOwnProperty.call(value, i)) out[i] = walk(value[i], hot);
+        if (Object.prototype.hasOwnProperty.call(value, i)) out[i] = walk(value[i], hot, depth + 1);
       }
-      copyEnumerable(value, out, walk, hot, rule, true);
+      copyEnumerable(value, out, walk, hot, depth + 1, rule, true);
       return out;
     }
 
     const out = Object.create(Object.getPrototypeOf(value)) as Record<PropertyKey, unknown>;
     cache.set(value, out);
-    copyEnumerable(value, out, walk, hot, rule);
+    copyEnumerable(value, out, walk, hot, depth + 1, rule);
     return out;
   };
 
-  return walk(input, startHot && rule !== undefined);
+  try {
+    return walk(input, startHot && rule !== undefined);
+  } catch (error) {
+    // A smaller stack than Node's default (a worker, a deep caller) can still
+    // run out before the depth limit; that is the same limit, not a crash.
+    if (isStackOverflow(error)) throw graphTooDeep();
+    throw error;
+  }
 }
 
 function copyEnumerable(
   source: object,
   target: object,
-  walk: (value: unknown, hot?: boolean) => unknown,
+  walk: (value: unknown, hot: boolean, depth: number) => unknown,
   hot: boolean,
+  depth: number,
   rule?: SensitiveRule,
   skipIndices = false,
 ): void {
@@ -332,7 +360,7 @@ function copyEnumerable(
   const plain = proto === Object.prototype || proto === null;
   for (const [key, descriptor] of ownDataProperties(source, skipIndices)) {
     const raw = descriptor.value as unknown;
-    const next = walk(raw, hot || (typeof key === 'string' && rule !== undefined && rule.matches(key)));
+    const next = walk(raw, hot || (typeof key === 'string' && rule !== undefined && rule.matches(key)), depth);
     if (plain && key !== '__proto__' && descriptor.writable && descriptor.configurable) {
       (target as Record<PropertyKey, unknown>)[key] = next;
     } else {

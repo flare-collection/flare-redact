@@ -30,7 +30,17 @@ const REFINE_STRENGTH: f64 = 0.4;
 
 /// Invisible characters an attacker can splice through a secret to defeat a
 /// naive matcher. Stripped before matching; see [`normalised_view`].
-const ZERO_WIDTH: [char; 5] = ['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'];
+/// Invisible characters stripped before matching (SPEC §4 step 1): General_Category
+/// Cf plus U+034F and U+180E.
+fn invisible() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"[\p{Cf}\x{034F}\x{180E}]").expect("invisible class"))
+}
+
+fn is_invisible(ch: char) -> bool {
+    let mut buf = [0u8; 4];
+    invisible().is_match(ch.encode_utf8(&mut buf))
+}
 
 pub(crate) struct Hit<'a> {
     pub(crate) detector: &'a Detector,
@@ -239,7 +249,10 @@ impl Policy {
                 if ne <= ns {
                     continue;
                 }
-                if !boundary_ok(detector, subject, ns, ne) {
+                // A span may not start with the letter of a backslash escape (SPEC 3.1).
+                let escaped = starts_in_escape(subject, ns, ne);
+                let ns = if escaped { ns + 1 } else { ns };
+                if !boundary_ok(detector, subject, ns, ne, escaped) {
                     continue;
                 }
                 let normalised_value = &subject[ns..ne];
@@ -354,10 +367,29 @@ fn spans(detector: &Detector, subject: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
-fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize) -> bool {
+/// Whether the span starts with the letter of an unescaped backslash escape
+/// (`\n`, `\t`, `\r`, `\b`, `\f`) glued to a word character; the span then
+/// starts one byte later (SPEC 3.1).
+fn starts_in_escape(subject: &str, start: usize, end: usize) -> bool {
+    let bytes = subject.as_bytes();
+    if start == 0 || end - start < 2 || bytes[start - 1] != b'\\' {
+        return false;
+    }
+    if !matches!(bytes[start], b'b' | b'f' | b'n' | b'r' | b't') {
+        return false;
+    }
+    let next = bytes[start + 1];
+    if !(next == b'_' || next.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let slashes = bytes[..start].iter().rev().take_while(|&&b| b == b'\\').count();
+    slashes % 2 == 1
+}
+
+fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize, after_escape: bool) -> bool {
     let bytes = subject.as_bytes();
     if let Some(before) = &detector.before {
-        if start > 0 && before.contains(bytes[start - 1]) {
+        if start > 0 && !after_escape && before.contains(bytes[start - 1]) {
             return false;
         }
     }
@@ -372,13 +404,13 @@ fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize) -> 
 /// Strip zero-width characters, keeping a map from each byte of the stripped
 /// text back to its byte offset in the original.
 fn normalised_view(text: &str) -> (std::borrow::Cow<'_, str>, Option<Vec<usize>>) {
-    if !text.chars().any(|ch| ZERO_WIDTH.contains(&ch)) {
+    if !invisible().is_match(text) {
         return (std::borrow::Cow::Borrowed(text), None);
     }
     let mut stripped = String::with_capacity(text.len());
     let mut source = Vec::with_capacity(text.len() + 1);
     for (offset, ch) in text.char_indices() {
-        if ZERO_WIDTH.contains(&ch) {
+        if is_invisible(ch) {
             continue;
         }
         stripped.push(ch);

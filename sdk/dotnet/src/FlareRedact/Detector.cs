@@ -126,9 +126,24 @@ namespace FlareRedact
             return output;
         }
 
-        internal bool BoundaryOk(string subject, int start, int end)
+        /// <summary>
+        /// Whether the span starts with the letter of an unescaped backslash escape glued to a
+        /// word character; the span then starts one character later (SPEC section 3.1).
+        /// </summary>
+        internal static bool StartsInEscape(string subject, int start, int end)
         {
-            if (Before != null && start > 0 && Before.IndexOf(subject[start - 1]) >= 0) return false;
+            if (start == 0 || end - start < 2 || subject[start - 1] != '\\') return false;
+            if ("bfnrt".IndexOf(subject[start]) < 0) return false;
+            char next = subject[start + 1];
+            if (!(next == '_' || (next >= '0' && next <= '9') || (next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z'))) return false;
+            int slashes = 0;
+            for (int i = start - 1; i >= 0 && subject[i] == '\\'; i--) slashes++;
+            return slashes % 2 == 1;
+        }
+
+        internal bool BoundaryOk(string subject, int start, int end, bool afterEscape = false)
+        {
+            if (Before != null && start > 0 && !afterEscape && Before.IndexOf(subject[start - 1]) >= 0) return false;
             return After == null || end >= subject.Length || After.IndexOf(subject[end]) < 0;
         }
 

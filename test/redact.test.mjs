@@ -369,3 +369,17 @@ test('percent-encoded secrets in a URL query are masked, and the URL stays encod
   assert.equal(redact('progress 50%40 items'), 'progress 50%40 items');
   assert.equal(redact('postgres://app:secretpw@db/prod'), 'postgres://app:***@db/prod', 'the plain form is unchanged');
 });
+
+test('invisible format characters inside a token or an email do not hide it', () => {
+  const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+  for (const c of ['\u200B', '\u00AD', '\u200E', '\u2061', '\u180E', '\u034F', '\u202C', '\u2066', '\uFEFF', '\u{E0041}']) {
+    const input = `token ${token.slice(0, 8)}${c}${token.slice(8)} mail ada${c}@example.com end`;
+    const out = redact(input);
+    assert.equal(out, 'token ghp_*** mail a***@*** end', JSON.stringify(c));
+    // Offsets point into the original text, so the reported value includes the character.
+    const findings = scan(input, { includeValues: true });
+    const github = findings.find((f) => f.detector.startsWith('github'));
+    assert.equal(github.value, `${token.slice(0, 8)}${c}${token.slice(8)}`);
+    assert.equal(input.slice(github.start, github.end), github.value);
+  }
+});

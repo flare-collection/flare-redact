@@ -135,11 +135,12 @@ var riskWeight = map[string]float64{
 // refineStrength is how far the learned model may move a base confidence score.
 const refineStrength = 0.4
 
-// Invisible characters an attacker can splice through a secret to defeat a
-// naive matcher. Stripped before matching; see normalisedView.
-// Written as escapes: a literal U+FEFF is rejected by the Go compiler outside
-// the first byte of a file.
-const zeroWidthRunes = "\u200b\u200c\u200d\u2060\ufeff"
+// isInvisible reports the characters an attacker can splice through a secret
+// to defeat a naive matcher: General_Category Cf plus U+034F and U+180E.
+// Stripped before matching; see normalisedView.
+func isInvisible(r rune) bool {
+	return r == 0x034F || r == 0x180E || unicode.Is(unicode.Cf, r)
+}
 
 // Policy is one compiled set of options, reusable everywhere. Building it
 // resolves the detector list, the mask function and the key and allow tests
@@ -473,19 +474,19 @@ type hit struct {
 	weight     float64
 }
 
-// normalisedView strips zero-width characters, keeping a map from each byte of
+// normalisedView strips invisible characters, keeping a map from each byte of
 // the stripped text back to its byte offset in the original. Splicing U+200B
 // between the letters of a password defeats a naive matcher; matching on the
 // stripped text while replacing in the original defeats the splice.
 func normalisedView(text string) (string, []int) {
-	if !strings.ContainsAny(text, zeroWidthRunes) {
+	if strings.IndexFunc(text, isInvisible) < 0 {
 		return text, nil
 	}
 	var builder strings.Builder
 	builder.Grow(len(text))
 	source := make([]int, 0, len(text)+1)
 	for offset, r := range text {
-		if strings.ContainsRune(zeroWidthRunes, r) {
+		if isInvisible(r) {
 			continue
 		}
 		size := utf8.RuneLen(r)
@@ -593,7 +594,12 @@ func (p *Policy) scanString(text string) ([]hit, error) {
 			if ns < 0 || ne <= ns {
 				continue
 			}
-			if !detector.boundaryOK(subject, ns, ne) {
+			// A span may not start with the letter of a backslash escape (SPEC 3.1).
+			escaped := startsInEscape(subject, ns, ne)
+			if escaped {
+				ns++
+			}
+			if !detector.boundaryOK(subject, ns, ne, escaped) {
 				continue
 			}
 
@@ -652,8 +658,8 @@ func (d *Detector) spans(subject string) [][2]int {
 	return out
 }
 
-func (d *Detector) boundaryOK(subject string, start, end int) bool {
-	if d.before != nil && start > 0 && d.before.has(subject[start-1]) {
+func (d *Detector) boundaryOK(subject string, start, end int, afterEscape bool) bool {
+	if d.before != nil && start > 0 && !afterEscape && d.before.has(subject[start-1]) {
 		return false
 	}
 	if d.after != nil && end < len(subject) && d.after.has(subject[end]) {
@@ -800,4 +806,30 @@ func locate(text string, offset int) (int, int) {
 	line := 1 + strings.Count(head, "\n")
 	lineStart := strings.LastIndex(head, "\n") + 1
 	return line, utf8.RuneCountInString(text[lineStart:offset]) + 1
+}
+
+// startsInEscape reports whether the span starts with the letter of an
+// unescaped backslash escape (\n, \t, \r, \b, \f) glued to a word character;
+// the span then starts one byte later (SPEC 3.1).
+func startsInEscape(subject string, start, end int) bool {
+	if start == 0 || end-start < 2 || subject[start-1] != '\\' {
+		return false
+	}
+	switch subject[start] {
+	case 'b', 'f', 'n', 'r', 't':
+	default:
+		return false
+	}
+	if !isASCIIWord(subject[start+1]) {
+		return false
+	}
+	slashes := 0
+	for i := start - 1; i >= 0 && subject[i] == '\\'; i-- {
+		slashes++
+	}
+	return slashes%2 == 1
+}
+
+func isASCIIWord(c byte) bool {
+	return c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
 }

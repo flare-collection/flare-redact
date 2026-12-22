@@ -54,7 +54,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
   }
 
   if (hasCompletions && !completions[WRAPPED]) {
-    const original = completions.create.bind(completions);
+    const original = completions.create.bind(completions) as unknown as OpenAICreate;
     completions.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
       const redacted = redactFields(params ?? {}, vault, ['messages', 'user', 'metadata']);
@@ -68,7 +68,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
   }
 
   if (hasResponses && !responses[WRAPPED]) {
-    const original = responses.create.bind(responses);
+    const original = responses.create.bind(responses) as unknown as OpenAICreate;
     responses.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
       const redacted = redactFields(params ?? {}, vault, ['input', 'instructions', 'user', 'metadata']);
@@ -210,7 +210,7 @@ export function wrapAnthropic<T extends AnthropicLike>(client: T, options: Vault
     throw new Error('wrapAnthropic: expected a client with messages.create');
   }
   if (messages[WRAPPED]) return client;
-  const original = messages.create.bind(messages);
+  const original = messages.create.bind(messages) as unknown as AnthropicCreate;
 
   messages.create = (params: AnthropicParams, ...rest: unknown[]) => {
     const vault = createVault(opts);
@@ -236,11 +236,34 @@ async function* wrapAnthropicStream(result: unknown, vault: Vault, jsonText: boo
     }
     return restorer;
   };
+  // What a block's restorers still hold goes out as that block's last delta,
+  // before the event that ends the block: a client stops reading a block's
+  // deltas at content_block_stop, and the whole message at message_stop.
+  function* flushHeld(only?: number): Generator<unknown> {
+    for (const [key, restorer] of [...restorers]) {
+      const [kind, rawIndex] = key.split(':');
+      const index = Number(rawIndex);
+      if (only !== undefined && index !== only) continue;
+      restorers.delete(key);
+      const tail = restorer.flush();
+      if (!tail) continue;
+      const delta = kind === 'json'
+        ? { type: 'input_json_delta', partial_json: tail }
+        : { type: 'text_delta', text: tail };
+      yield { type: 'content_block_delta', index, delta };
+    }
+  }
   for await (const event of stream) {
     const text = event?.delta?.text;
     const partialJson = event?.delta?.partial_json;
-    const index = event.index ?? 0;
-    if (event?.type === 'content_block_delta' && typeof text === 'string') {
+    const index = event?.index ?? 0;
+    if (event?.type === 'content_block_stop') {
+      yield* flushHeld(index);
+      yield event;
+    } else if (event?.type === 'message_delta' || event?.type === 'message_stop') {
+      yield* flushHeld();
+      yield event;
+    } else if (event?.type === 'content_block_delta' && typeof text === 'string') {
       yield { ...event, delta: { ...event.delta, text: getRestorer(`text:${index}`).push(text) } };
     } else if (event?.type === 'content_block_delta' && typeof partialJson === 'string') {
       yield {
@@ -254,16 +277,8 @@ async function* wrapAnthropicStream(result: unknown, vault: Vault, jsonText: boo
       yield event;
     }
   }
-  for (const [key, restorer] of restorers) {
-    const tail = restorer.flush();
-    if (!tail) continue;
-    const [kind, rawIndex] = key.split(':');
-    const index = Number(rawIndex);
-    const delta = kind === 'json'
-      ? { type: 'input_json_delta', partial_json: tail }
-      : { type: 'text_delta', text: tail };
-    yield { type: 'content_block_delta', index, delta };
-  }
+  // A stream cut short still hands back what was held.
+  yield* flushHeld();
 }
 
 type Marked = { [WRAPPED]?: boolean };
@@ -292,11 +307,16 @@ interface OpenAIChunk {
   }>;
   [k: string]: unknown;
 }
+// `create` is typed loosely on purpose: the real SDKs overload it and require
+// fields such as `model`, so a precise signature here would reject them under
+// --strict. Inside, it is called as OpenAICreate.
+type AnyCreate = (...args: never[]) => unknown;
+type OpenAICreate = (params: OpenAIParams, ...rest: unknown[]) => unknown;
 interface OpenAICompletions {
-  create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface OpenAIResponses {
-  create: (params: OpenAIParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface ResponsesEvent {
   type?: string;
@@ -324,8 +344,9 @@ interface AnthropicEvent {
   delta?: { text?: unknown; partial_json?: unknown; [k: string]: unknown };
   [k: string]: unknown;
 }
+type AnthropicCreate = (params: AnthropicParams, ...rest: unknown[]) => unknown;
 interface AnthropicMessages {
-  create: (params: AnthropicParams, ...rest: unknown[]) => unknown;
+  create: AnyCreate;
 }
 interface AnthropicLike {
   messages: AnthropicMessages;

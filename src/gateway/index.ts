@@ -37,6 +37,8 @@ export {
   transformAtPath,
   transformAtPaths,
   redactBody,
+  redactRequestBody,
+  decodeContentEncoding,
   restoreBody,
   streamRestorer,
   jsonEscapedEntries,
@@ -44,13 +46,19 @@ export {
   isFormType,
   isTextType,
   isEventStream,
+  isMultipartType,
+  isNdjsonStream,
+  jsonDepthExceeds,
+  MAX_JSON_DEPTH,
+  BodyRefusedError,
   PathSyntaxError,
   type ParsedPath,
   type PathSegment,
   type BodyRedactionOptions,
   type BodyRedactionResult,
+  type RequestBodyResult,
 } from './body.js';
-export { sseRestorer, requestsJsonOutput, SseEventTooLargeError, type SseRestorer, type SseRestoreOptions } from './sse.js';
+export { sseRestorer, ndjsonRestorer, requestsJsonOutput, SseEventTooLargeError, type SseRestorer, type SseRestoreOptions } from './sse.js';
 
 export {
   SessionStore,

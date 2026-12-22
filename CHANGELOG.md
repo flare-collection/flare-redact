@@ -1,5 +1,102 @@
 # Changelog
 
+## 1.17.0 (2026-12-22)
+
+### OpenTelemetry: `flare-redact/otel`
+
+`RedactingSpanProcessor` and `RedactingLogRecordProcessor` wrap the processor
+that feeds your exporter. Span attributes, event attributes (exceptions
+included), link attributes, the status message, log bodies and log attributes
+are redacted on a copy before export; ids, times, resource, token counts and
+other processors registered beside it see the original. Attributes are redacted
+as one object, so `db.password` and `http.request.header.authorization` are
+masked by key name. `attributeKeys` limits attribute redaction to exact keys,
+`prefix*` or a RegExp. No `@opentelemetry` dependency; checked against the real
+sdk-trace-base 2.x and sdk-logs 0.2xx and 3.x, including the OTLP serializer.
+
+```js
+import { RedactingSpanProcessor } from 'flare-redact/otel';
+new BasicTracerProvider({ spanProcessors: [new RedactingSpanProcessor(new BatchSpanProcessor(exporter))] });
+```
+
+### Leaks fixed
+
+- **winston and Python `logging` extras by key name.** `winstonRedact()` scanned
+  each field's value on its own, so `logger.info('login', { password: 'hunter2' })`
+  kept `hunter2`. The fields are now redacted as one object and key-name rules
+  apply; `paths` with `remove: true` drops a field. Python's `RedactingFilter`
+  does the same for `extra=` fields.
+- **Assignments inside JSON text.** `"{\"password\":\"hunter2\"}"` (JSON held in
+  a string, as in tool arguments and log lines) is now caught, in every mode and
+  in vaults.
+- **Invisible characters.** Matching already ignored five zero-width
+  characters. It now ignores every format character (General_Category Cf: soft
+  hyphen, bidi marks, invisible operators, tag characters) plus U+034F and
+  U+180E, in all six engines, so `ghp_` + `\u00ad` + rest is still a GitHub token.
+- **Gateway bodies.** A JSON body sent as `text/plain` or with no content type
+  went upstream unredacted; it is now redacted by content. Multipart text parts
+  are redacted (media parts pass byte for byte). gzip, deflate, br and zstd
+  request bodies are decoded (capped at `maxBodyBytes`) instead of passing
+  through unread.
+- **`redactStream` value on the next line.** `password:` at the end of one line
+  and the value on the next was missed by the stream and caught by `redact()`.
+  The stream now holds such a line (up to 8 lines) and matches `redact()`.
+
+### Faster and safer on hostile input
+
+- The email pattern was quadratic on long runs of local-part characters: 40 KB
+  took 17.6 s in JavaScript and 19.6 s in Python. It is now bounded by the RFC
+  limits (64 and 253) and takes 53 ms.
+- `vault.restore()` built one regular expression from every placeholder: 28 s
+  for the first restore at 5,000 entries. It now looks placeholders up in a
+  sorted index: 4 ms. Streaming restore uses the same index.
+- Input nested more than 500 levels deep throws `RedactionLimitError` instead of
+  overflowing the stack (`redact`, `scan`, `paths`). Arrays used to work to about
+  5,000 levels and now stop at 500. The gateway answers 413 `ERR_JSON_TOO_DEEP`
+  past 512 levels.
+
+### Gateway and LLM streams
+
+- A body redaction did not change is forwarded as its original bytes; when
+  something was redacted, numbers keep their source text, so ids above 2^53
+  are not rounded. Responses with nothing to restore keep their bytes too.
+- SSE: a `ping` no longer flushes held text early, Gemini `parts[].text` streams
+  are restored, CR-only line endings work, and NDJSON responses
+  (`application/x-ndjson`) are restored line by line.
+- `wrapAnthropic` flushes held text before `content_block_stop`, so the last
+  characters of a block are no longer delivered after it closes.
+- `FLARE_GATEWAY_MODE` sets the gateway mode. The old `FLARE_REDACT_MODE` still
+  works, but only when it holds a replacement mode, so an app's own
+  `FLARE_REDACT_MODE=shadow` no longer breaks the gateway it starts.
+
+### Smaller fixes
+
+- Types: `wrapOpenAI` and `wrapAnthropic` accept the real OpenAI and Anthropic
+  clients under `--strict` (1.16 gave 4 type errors).
+- `winstonFormat(winston)` returns a ready format: `format.combine(winstonFormat(winston), format.json())`.
+- CLI: `-o, --output <file>`; a closed pipe (`| head`) exits 0 instead of
+  throwing EPIPE.
+- `shadow` mode counted a finding twice when `console.table` called
+  `console.log`.
+- A match no longer starts with the letter of a backslash escape: in
+  `"line\nada@example.com"` the email is `ada@example.com`, not `nada@...`, in
+  all six engines (SPEC section 3.1).
+- Python `{{L}}` left in number characters (`½`, `Ⅻ`) that JavaScript's `\p{L}`
+  does not count as letters, so `person_name` matched more in Python.
+- SPEC states the differences a cross-engine fuzz of about 34,000 cases found:
+  pseudonyms after an astral character, JavaScript's ordering of integer-like
+  keys, numbers above 2^53, and empty strings in Go and Rust typed options.
+
+### Easier to find
+
+README FAQ for Python, Presidio, coding agents and OpenTelemetry; `llms.txt`
+says when to use the library and covers Python, the gateway and OTel;
+`context7.json`; site metadata lists every language; SECURITY.md lists the
+published advisories with their fixed versions.
+
+Tests: JavaScript 895, Python 167, Go, Rust, Fluent Bit, Java and .NET 324 all
+pass; 277 conformance expectations.
+
 ## 1.16.1 (2026-12-22)
 
 ### Placeholders keep the key name, and JSON stays JSON (all engines)

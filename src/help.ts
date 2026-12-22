@@ -65,6 +65,9 @@ OPTIONS
                     also walk .git, .hg, .svn, node_modules, and vendor
   --term <word>     also catch this exact word/phrase (repeatable)
   --terms <file>    also catch every word/phrase in this file (one per line)
+  -o, --output <file>
+                    write the redacted output to <file> instead of stdout
+                    (the input file itself is fine: it is read first)
   --vault <file>    reversible: write an AES-GCM encrypted map to <file>
   --restore <file>  restore using an encrypted map written by --vault
   --vault-password-env <n>
@@ -347,6 +350,7 @@ Adapters live behind subpath imports, so you pay for what you import:
 
   flare-redact/pino        flare-redact/winston      log transports
   flare-redact/sentry      events, breadcrumbs, spans and logs sent to Sentry
+  flare-redact/otel        OpenTelemetry spans and log records before export
   flare-redact/register    node --import flare-redact/register: console.*
                            redacted with no code change (FLARE_REDACT_PRESET)
   flare-redact/http        flare-redact/fetch        HTTP layers
@@ -389,10 +393,10 @@ the first release after 1.9.1. Until it lands, or to pin a tag, install them
 from the repository:
 
   Python  pip install "flare-redact @ \\
-            git+https://github.com/flare-collection/flare-redact@v1.16.1#subdirectory=sdk/python"
+            git+https://github.com/flare-collection/flare-redact@v1.17.0#subdirectory=sdk/python"
 
   Rust    flare-redact = { git = "https://github.com/flare-collection/flare-redact", \\
-                           tag = "v1.16.1" }
+                           tag = "v1.17.0" }
 
 They are not ports that drift. All six implement FRS-1, the specification in
 spec/SPEC.md, and all six run the same conformance corpus in spec/conformance/

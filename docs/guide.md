@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.16.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.17.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.16.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.17.0" }
 ```
 
 ```python
@@ -1172,6 +1172,44 @@ release-health session (it carries the user's id and IP address when
 span. Keep personal data out of span names, as Sentry itself advises, and leave
 `sendDefaultPii` off unless you need it.
 
+**OpenTelemetry**: spans and log records are redacted before the exporter sees
+them. Wrap the processor that exports:
+
+```js
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { BatchLogRecordProcessor } from '@opentelemetry/sdk-logs';
+import { RedactingSpanProcessor, RedactingLogRecordProcessor } from 'flare-redact/otel';
+
+const spanProcessors = [new RedactingSpanProcessor(new BatchSpanProcessor(exporter), { preset: 'gdpr' })];
+const logProcessors = [new RedactingLogRecordProcessor(new BatchLogRecordProcessor({ exporter: logExporter }), { preset: 'gdpr' })];
+```
+
+Span attributes, event attributes (the `exception` event too), link attributes
+and the status message are redacted, and so are the body and attributes of a
+log record. GenAI instrumentation puts prompts and completions in `gen_ai.*`
+attributes, events and log bodies, so they are covered. Attributes are redacted
+as one object, so the key counts: `db.password` and
+`http.request.header.authorization` are masked whatever the value looks like.
+To redact only some attributes, name them: `attributeKeys: ['gen_ai.*',
+/^http\.request\.header\./]`; the status message and the log body are still
+redacted. A dotted key is one key, so in `paths` it goes in brackets:
+`paths: ['["enduser.id"]']`.
+
+The processor hands the exporter a redacted copy and never writes to the span
+or record the SDK holds. A processor registered next to it, rather than inside
+it, still sees the original, so wrap every processor that exports. The package
+imports nothing from OpenTelemetry. Checked with `@opentelemetry/sdk-trace-base`
+2.12 and `@opentelemetry/sdk-logs` 0.223 and 3.2, through the OTLP JSON
+serializer.
+
+Three things are left as they are. Span names: OpenTelemetry asks for
+low-cardinality names such as `GET /users/:id`, backends group by them, and a
+masked name would split one operation into many, so put data in attributes
+instead. The resource (`service.name`, `host.name`, `process.command_args`) and
+the instrumentation scope, which are set once at start-up and shared by every
+span: configure what goes into them there. Trace and span ids, timestamps and
+status codes.
+
 Same `policy` object flows into `flare-redact/llm`, `wrapConsole`, `createVault`,
 and `redactStream` too.
 
@@ -1432,7 +1470,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.16.1
+    rev: v1.17.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1497,7 +1535,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.16.1 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.17.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1732,6 +1770,9 @@ pinoRedact(opts?)        // 'flare-redact/pino'    → { hooks, formatters } pin
 winstonRedact(opts?)     // 'flare-redact/winston' → a format transform
 sentryRedact(opts?)      // 'flare-redact/sentry'  → { beforeSend, beforeSendTransaction, beforeSendSpan, beforeSendLog, beforeBreadcrumb }
 redactSentryEvent(e, opts?) // 'flare-redact/sentry' → one redacted error event or transaction
+new RedactingSpanProcessor(next, opts?)      // 'flare-redact/otel' → wraps an OpenTelemetry span processor
+new RedactingLogRecordProcessor(next, opts?) // 'flare-redact/otel' → wraps a log record processor
+redactSpan(span, opts?), redactLogRecord(record, opts?) // 'flare-redact/otel' → one span or record
 // node --import flare-redact/register     → console.* redacted, preset from FLARE_REDACT_PRESET
 redactHttp(req, opts?)   // 'flare-redact/http'    → safe-to-log request snapshot
 redactUrl(url, opts?)    // 'flare-redact/http'    → sanitized absolute/relative URL

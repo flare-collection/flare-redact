@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Node.js Redaction Library for Secrets and PII | Flare Redact</title>
-  <meta name="description" content="Redact PII, API keys, tokens, and credentials in JavaScript and TypeScript. Enforce information flow across LLM agent tools with source-to-sink capabilities.">
+  <meta name="description" content="Redact API keys, tokens, passwords and PII in logs, LLM prompts, Sentry and OpenTelemetry. Zero dependencies, for Node.js, browsers, Python, Go, Rust, Java and .NET.">
   <meta name="keywords" content="redact, redaction, pii redaction, data masking, mask pii, mask secrets, secret detection, secret scanning, javascript, typescript, nodejs, llm, openai, anonymization, gdpr, pci, zero dependency">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://flare-collection.github.io/flare-redact/">
@@ -24,19 +24,19 @@
     "@context": "https://schema.org",
     "@type": ["SoftwareSourceCode", "SoftwareApplication"],
     "name": "flare-redact",
-    "description": "Zero-dependency JavaScript and TypeScript library for local PII and secret redaction across logs, LLM prompts, MCP tools, HTTP, SDKs, and datasets.",
+    "description": "Zero-dependency library for local PII and secret redaction across logs, LLM prompts, MCP tools, HTTP, telemetry and datasets, for JavaScript, TypeScript, Python, Go, Rust, Java and .NET.",
     "codeRepository": "https://github.com/flare-collection/flare-redact",
     "url": "https://flare-collection.github.io/flare-redact/",
     "downloadUrl": "https://www.npmjs.com/package/flare-redact",
-    "softwareVersion": "1.16.1",
+    "softwareVersion": "1.17.0",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Cross-platform",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "programmingLanguage": ["TypeScript", "JavaScript"],
+    "programmingLanguage": ["TypeScript", "JavaScript", "Python", "Go", "Rust", "Java", "C#"],
     "runtimePlatform": ["Node.js", "Browser", "Edge"],
     "license": "https://opensource.org/licenses/MIT",
     "author": { "@type": "Person", "name": "Umud Hasanli", "url": "https://github.com/umudhasanli" },
-    "keywords": "redaction, pii redaction, data masking, mask secrets, secret detection, javascript, typescript, nodejs, llm, anonymization, gdpr"
+    "keywords": "redaction, pii redaction, data masking, mask secrets, secret detection, javascript, typescript, nodejs, python, llm, opentelemetry, presidio alternative, anonymization, gdpr"
   }
   </script>
   <style>
@@ -264,7 +264,7 @@ wallet 0x742d35Cc6634C0532925a3b844Bc454e4438f44e`;
       // Bundled from the same release that ships to npm; nothing leaves this page.
       const mod = await import('./playground/flare-redact.min.js');
       redact = mod.redact; scan = mod.scan;
-      status.textContent = 'v1.16.1 · runs entirely in your browser';
+      status.textContent = 'v1.17.0 · runs entirely in your browser';
     } catch (e) {
       status.textContent = 'failed to load library';
       $('out').textContent = 'Could not load the playground bundle.';

@@ -354,16 +354,30 @@ function captureOffset(m: RegExpExecArray, group: number, value: string): number
   return m[0].indexOf(value);
 }
 
+/**
+ * Characters that print as nothing and are removed before matching: every
+ * format character (General_Category Cf: zero-width spaces and joiners, the
+ * soft hyphen, bidi marks and controls, invisible operators, tags) plus U+034F
+ * COMBINING GRAPHEME JOINER and U+180E MONGOLIAN VOWEL SEPARATOR, which are not
+ * Cf but are just as invisible. Pasted inside a token they would otherwise
+ * break the match and let it through.
+ */
+const INVISIBLE = /[\p{Cf}\u034F\u180E]/u;
+const INVISIBLE_ALL = /[\p{Cf}\u034F\u180E]/gu;
+
 function normalizedView(text: string): { text: string; sourceIndex?: number[] } {
-  if (!/[\u200B\u200C\u200D\u2060\uFEFF]/.test(text)) return { text };
+  if (!INVISIBLE.test(text)) return { text };
   let normalized = '';
+  // sourceIndex[i] is the offset in `text` of code unit i of `normalized`.
   const sourceIndex: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code === 0x200b || code === 0x200c || code === 0x200d || code === 0x2060 || code === 0xfeff) continue;
-    normalized += text[i]!;
-    sourceIndex.push(i);
+  let kept = 0;
+  for (const m of text.matchAll(INVISIBLE_ALL)) {
+    for (let i = kept; i < m.index; i++) sourceIndex.push(i);
+    normalized += text.slice(kept, m.index);
+    kept = m.index + m[0].length;
   }
+  for (let i = kept; i < text.length; i++) sourceIndex.push(i);
+  normalized += text.slice(kept);
   return { text: normalized, sourceIndex };
 }
 
@@ -526,13 +540,20 @@ export function scanString(
         if (m.index === re.lastIndex) re.lastIndex++;
         from = re.lastIndex;
         const captured = det.capture === undefined ? m[0] : m[det.capture];
-        const normalizedValue = captured ?? '';
+        let normalizedValue = captured ?? '';
         if (!normalizedValue) continue;
         const relativeStart = det.capture === undefined ? 0 : captureOffset(m, det.capture, normalizedValue);
         if (relativeStart < 0) continue;
-        const normalizedStart = m.index + relativeStart;
+        let normalizedStart = m.index + relativeStart;
         const normalizedEnd = normalizedStart + normalizedValue.length;
-        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd)) continue;
+        // `\nada@example.com` in JSON text is a newline and an address, not
+        // `nada@...`: a span may not start with the letter of an escape.
+        const escaped = startsInEscape(subject, normalizedStart, normalizedEnd);
+        if (escaped) {
+          normalizedStart++;
+          normalizedValue = normalizedValue.slice(1);
+        }
+        if (det.boundary && !withinBoundary(det.boundary, subject, normalizedStart, normalizedEnd, escaped)) continue;
         if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
         if (det.validate && !det.validate(normalizedValue)) continue;
         const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
@@ -612,10 +633,28 @@ function withinBoundary(
   subject: string,
   start: number,
   end: number,
+  afterEscape = false,
 ): boolean {
-  if (boundary.before && start > 0 && boundary.before.has(subject[start - 1]!)) return false;
+  if (boundary.before && start > 0 && !afterEscape && boundary.before.has(subject[start - 1]!)) return false;
   if (boundary.after && end < subject.length && boundary.after.has(subject[end]!)) return false;
   return true;
+}
+
+const ESCAPE_LETTERS = new Set(['b', 'f', 'n', 'r', 't']);
+const WORD_CHAR = /[A-Za-z0-9_]/;
+
+/**
+ * True when the span starts with the letter of a backslash escape (`\n`, `\t`,
+ * `\r`, `\b`, `\f`) that is glued to a word character, the backslash itself
+ * not escaped. The span then starts one character later and that escape counts
+ * as a boundary (SPEC §3.1).
+ */
+function startsInEscape(subject: string, start: number, end: number): boolean {
+  if (start === 0 || end - start < 2 || subject[start - 1] !== '\\') return false;
+  if (!ESCAPE_LETTERS.has(subject[start]!) || !WORD_CHAR.test(subject[start + 1]!)) return false;
+  let slashes = 0;
+  for (let i = start - 1; i >= 0 && subject[i] === '\\'; i--) slashes++;
+  return slashes % 2 === 1;
 }
 
 function selectNonOverlapping(hits: Hit[]): Hit[] {

@@ -346,6 +346,52 @@
     ],
     "redact": "ΚΩΔΙΚΌΣ: ***"
   },
+  "assignment/json-escaped-quotes": {
+    "findings": [
+      {
+        "column": 9,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 35,
+        "line": 1,
+        "risk": "critical",
+        "start": 8
+      },
+      {
+        "column": 49,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 74,
+        "line": 1,
+        "risk": "critical",
+        "start": 48
+      }
+    ],
+    "redact": "{\"cmd\":\"password=\\\"***\\\"\",\"body\":\"{\\\"api_key\\\":\\\"***\\\",\\\"token\\\":\\\"null\\\"}\"}"
+  },
+  "assignment/json-escaped-quotes-label": {
+    "findings": [
+      {
+        "column": 9,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 35,
+        "line": 1,
+        "risk": "critical",
+        "start": 8
+      },
+      {
+        "column": 49,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 74,
+        "line": 1,
+        "risk": "critical",
+        "start": 48
+      }
+    ],
+    "redact": "{\"cmd\":\"password=\\\"[REDACTED:generic_assignment]\\\"\",\"body\":\"{\\\"api_key\\\":\\\"[REDACTED:generic_assignment]\\\"}\"}"
+  },
   "assignment/kelvin-sign": {
     "findings": [
       {
@@ -811,6 +857,38 @@
     "findings": [],
     "redact": "Bearer authentication is used here; BEARER CREDENTIALS are rotated"
   },
+  "boundary/escape-letter-is-not-part-of-a-match": {
+    "findings": [
+      {
+        "column": 20,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 43,
+        "line": 1,
+        "risk": "high",
+        "start": 19
+      },
+      {
+        "column": 46,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 60,
+        "line": 1,
+        "risk": "high",
+        "start": 45
+      },
+      {
+        "column": 63,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 78,
+        "line": 1,
+        "risk": "high",
+        "start": 62
+      }
+    ],
+    "redact": "{\"msg\":\"Contacts:\\n[REDACTED:email]\\t[REDACTED:email]\\\\[REDACTED:email]\"}"
+  },
   "brevo/key": {
     "findings": [
       {
@@ -1102,6 +1180,20 @@
         "label": "primary"
       }
     }
+  },
+  "email/long-runs-stay-linear": {
+    "findings": [
+      {
+        "column": 96,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 124,
+        "line": 1,
+        "risk": "high",
+        "start": 95
+      }
+    ],
+    "redact": "a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a@ and f***@***"
   },
   "email/multiple": {
     "findings": [
@@ -3213,6 +3305,29 @@
     ],
     "redact": "nic **:**:**:**:**:**"
   },
+  "normalise/invisible-format-characters": {
+    "findings": [
+      {
+        "column": 7,
+        "confidence": 0.92,
+        "detector": "github_token",
+        "end": 49,
+        "line": 1,
+        "risk": "critical",
+        "start": 6
+      },
+      {
+        "column": 56,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 72,
+        "line": 1,
+        "risk": "high",
+        "start": 55
+      }
+    ],
+    "redact": "token ghp_*** mail a***@***"
+  },
   "npm/token": {
     "findings": [
       {
@@ -4429,6 +4544,22 @@
       "restored": "url https://user:p\\\"ss@db.example.com/x"
     }
   },
+  "vault/escape-letter-is-not-stored": {
+    "vault": {
+      "entries": [
+        [
+          "[EMAIL_1]",
+          "ada.lovelace@example.com"
+        ],
+        [
+          "[EMAIL_2]",
+          "bob@example.org"
+        ]
+      ],
+      "redacted": "{\"msg\":\"Contacts:\\n[EMAIL_1]\\t[EMAIL_2]\"}",
+      "restored": "{\"msg\":\"Contacts:\\nada.lovelace@example.com\\tbob@example.org\"}"
+    }
+  },
   "vault/hashicorp-token": {
     "findings": [
       {
@@ -4474,6 +4605,22 @@
       "redacted": "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]\n{\"api_key\":\"[GENERIC_ASSIGNMENT_2]\"}\nAuthorization: ApiKey [AUTHORIZATION_SCHEME_1]\nCookie: [COOKIE_HEADER_1]\npostgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app\npassword: \"[GENERIC_ASSIGNMENT_3]\"",
       "reply": "{\"password\":\"my pass phrase\",\"url\":\"s3cr3tPass\"}",
       "restored": "GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456\n{\"api_key\":\"abc123def456ghi789jkl\"}\nAuthorization: ApiKey abcdefghijklmnop12345\nCookie: sid=8f14e45fceea167a5a36; theme=dark\npostgres://admin:s3cr3tPass@db.internal:5432/app\npassword: \"my pass phrase\""
+    }
+  },
+  "vault/keeps-context-json-escaped": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2hunter2"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_2]",
+          "abc123def456"
+        ]
+      ],
+      "redacted": "{\"body\":\"{\\\"password\\\":\\\"[GENERIC_ASSIGNMENT_1]\\\",\\\"api_key\\\":\\\"[GENERIC_ASSIGNMENT_2]\\\"}\"}",
+      "restored": "{\"body\":\"{\\\"password\\\":\\\"hunter2hunter2\\\",\\\"api_key\\\":\\\"abc123def456\\\"}\"}"
     }
   },
   "vault/keeps-context-json-text": {

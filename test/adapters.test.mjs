@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRedactor, definePolicy } from '../dist/index.js';
 import { pinoRedact } from '../dist/pino.js';
-import { winstonRedact } from '../dist/winston.js';
+import { winstonRedact, winstonFormat } from '../dist/winston.js';
 import { redactHttp, redactUrl, httpRedactor } from '../dist/http.js';
 
 const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456';
@@ -128,4 +128,28 @@ test('createRedactor exposes a vault bound to the policy', () => {
   const red = v.redact('to bob@x.io');
   assert.match(red, /\[FR_EMAIL_[0-9a-f]{24}\]/);
   assert.equal(v.restore(red), 'to bob@x.io');
+});
+
+test('winstonRedact masks a field by its key name, as pino does', () => {
+  const transform = winstonRedact();
+  const info = { level: 'info', message: 'login', password: 'hunter2', apiKey: 'abc', user: 'ada@example.com' };
+  const out = transform(info);
+  assert.equal(out, info);
+  assert.notEqual(out.password, 'hunter2');
+  assert.notEqual(out.apiKey, 'abc');
+  assert.equal(out.message, 'login');
+  assert.ok(!String(out.user).includes('ada@example.com'));
+});
+
+test('winstonRedact with paths and remove drops the field', () => {
+  const out = winstonRedact({ paths: ['password'], remove: true })({ level: 'info', message: 'm', password: 'hunter2' });
+  assert.equal('password' in out, false);
+  assert.equal(out.message, 'm');
+});
+
+test('winstonFormat builds a format from the winston passed in', () => {
+  let seen;
+  const fake = { format: (fn) => () => { seen = fn; return 'FORMAT'; } };
+  assert.equal(winstonFormat(fake), 'FORMAT');
+  assert.equal(seen({ message: 'm', password: 'hunter2' }).password === 'hunter2', false);
 });

@@ -172,3 +172,34 @@ test('vault restore round-trips a deeply nested object', () => {
   assert.doesNotMatch(JSON.stringify(red), /bob@x\.io|ghp_a/);
   assert.deepEqual(v.restore(red), { a: [{ b: { c: 'reach bob@x.io now' } }], d: ['ghp_' + 'a'.repeat(36)] });
 });
+
+test('deep nesting fails with a RedactionLimitError, not a stack overflow', async () => {
+  const { redact, scan, scanAsync, redactAsync, RedactionLimitError } = await import('../dist/index.js');
+  const gh = 'ghp_' + 'a'.repeat(36);
+  const deepArray = JSON.parse('['.repeat(2000) + JSON.stringify(gh) + ']'.repeat(2000));
+  const deepObject = JSON.parse('{"a":'.repeat(20000) + JSON.stringify(gh) + '}'.repeat(20000));
+  let deepMap = gh;
+  for (let i = 0; i < 3000; i++) deepMap = new Map([['k', deepMap]]);
+  const calls = {
+    redact: (v) => redact(v),
+    paths: (v) => redact(v, { paths: ['**.secret'] }),
+    scan: (v) => scan(v),
+    'vault.redact': (v) => createVault().redact(v),
+    restore: (v) => restore(v, { x: 'y' }),
+  };
+  for (const [name, call] of Object.entries(calls)) {
+    for (const deep of [deepArray, deepObject, deepMap]) {
+      assert.throws(() => call(deep), (error) => error instanceof RedactionLimitError && /nested more than \d+ levels/.test(error.message), name);
+    }
+  }
+  await assert.rejects(redactAsync(deepObject), RedactionLimitError);
+  await assert.rejects(scanAsync(deepObject), RedactionLimitError);
+  // A failed vault redact() leaves the vault as it was.
+  const v = createVault();
+  assert.throws(() => v.redact([`mail a@corp.com`, deepArray]), RedactionLimitError);
+  assert.equal(v.size, 0);
+  // Ordinary depths are untouched.
+  const fine = JSON.parse('['.repeat(300) + JSON.stringify(gh) + ']'.repeat(300));
+  assert.doesNotMatch(JSON.stringify(redact(fine)), /ghp_a{36}/);
+  assert.equal(scan(fine).length, 1);
+});

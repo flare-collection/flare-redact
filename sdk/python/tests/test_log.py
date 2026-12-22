@@ -51,6 +51,16 @@ class RedactingFilterTest(unittest.TestCase):
         logger.info("event", extra={"context": {"email": "ada@example.com"}})
         self.assertIn("a***@***", stream.getvalue())
 
+    def test_masks_extra_fields_by_their_key_name(self) -> None:
+        logger, stream, handler = _logger("flare.filter.extra.keys")
+        handler.setFormatter(logging.Formatter("%(message)s pw=%(password)s user=%(user)s"))
+        logger.addFilter(RedactingFilter())
+        logger.info("login", extra={"password": "hunter2", "user": "ada@example.com"})
+        out = stream.getvalue()
+        self.assertNotIn("hunter2", out)
+        self.assertNotIn("ada@example.com", out)
+        self.assertIn("login", out)
+
     def test_redacts_objects_that_become_text_when_formatted(self) -> None:
         dsn = "postgres://admin:s3cr3tPassw0rd@db.internal:5432/app"
 

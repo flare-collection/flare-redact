@@ -26,7 +26,12 @@ export interface RequestRedactionConfig {
   paths?: string[];
   /** Set false to forward request bodies untouched (response restore still works). */
   enabled: boolean;
-  /** Also redact `application/x-www-form-urlencoded` values and plain text. */
+  /**
+   * Also redact `application/x-www-form-urlencoded` values and plain text.
+   * A body that is a JSON object or array is redacted as JSON whatever its
+   * Content-Type says, and the text parts of a `multipart/*` body are always
+   * redacted, so neither depends on this.
+   */
   nonJson: boolean;
 }
 
@@ -292,6 +297,8 @@ function csv(value: string | undefined): string[] | undefined {
 }
 
 /** Environment overrides, for the container case where a file is inconvenient. */
+const REPLACEMENT_MODES = new Set(['mask', 'label', 'hash', 'pseudonym', 'surrogate', 'fpe']);
+
 export function configFromEnv(env: NodeJS.ProcessEnv): RawConfig {
   const raw: RawConfig = {};
   const host = env.FLARE_GATEWAY_HOST;
@@ -308,7 +315,13 @@ export function configFromEnv(env: NodeJS.ProcessEnv): RawConfig {
   if (enable) policy.enable = enable;
   if (disable) policy.disable = disable;
   if (env.FLARE_REDACT_PRESET) policy.preset = env.FLARE_REDACT_PRESET as RedactOptions['preset'];
-  if (env.FLARE_REDACT_MODE) policy.mode = env.FLARE_REDACT_MODE as RedactOptions['mode'];
+  // FLARE_GATEWAY_MODE picks the replacement. FLARE_REDACT_MODE also means
+  // enforce | shadow | audit for `--import flare-redact/register`, so the
+  // gateway reads it only when it holds a replacement mode, and an app's
+  // FLARE_REDACT_MODE=shadow no longer stops the gateway from starting.
+  const legacyMode = env.FLARE_REDACT_MODE && REPLACEMENT_MODES.has(env.FLARE_REDACT_MODE) ? env.FLARE_REDACT_MODE : undefined;
+  const mode = env.FLARE_GATEWAY_MODE || legacyMode;
+  if (mode) policy.mode = mode as RedactOptions['mode'];
   if (env.FLARE_REDACT_SECRET) policy.transformSecret = env.FLARE_REDACT_SECRET;
   if (Object.keys(policy).length) raw.policy = policy;
 

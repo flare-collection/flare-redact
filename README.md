@@ -37,6 +37,11 @@ Redaction by field name only hides the fields you remembered to list.
 **flare-redact** looks at the values themselves, so the AWS key pasted into a
 `note` field and the card number inside a stack trace are masked too.
 
+It runs in your process with no model, no service and no dependencies, which
+makes it a lighter alternative to Microsoft Presidio and redact-pii. The same
+detectors ship for [Python, Go, Rust, Java and .NET](#no-node-in-the-stack),
+and all six give the same output on a shared conformance corpus.
+
 ```js
 import { redact } from 'flare-redact';
 
@@ -117,8 +122,9 @@ log.info({ user: 'bob@corp.com', token: 'ghp_…' }, 'login');
 // {"user":"b***@***","token":"***","msg":"login", …}
 ```
 
-winston has `winstonRedact()` from `flare-redact/winston`, and plain `console`
-has `wrapConsole()` or the `--import` flag above.
+winston: `format: winston.format.combine(winstonFormat(winston), winston.format.json())`
+with `winstonFormat` from `flare-redact/winston`. Plain `console` has
+`wrapConsole()` or the `--import` flag above.
 
 Not sure what turning it on would hide? Run in shadow mode first:
 `FLARE_REDACT_MODE=shadow` leaves the output as it is and prints what would have
@@ -172,6 +178,7 @@ import * as Sentry from '@sentry/node';
 import { sentryRedact } from 'flare-redact/sentry';
 
 Sentry.init({ dsn: process.env.SENTRY_DSN, ...sentryRedact({ preset: 'gdpr' }) });
+// Sentry 11 streams spans: sentryRedact({ preset: 'gdpr' }, { traceLifecycle: 'stream' })
 ```
 
 Events, spans, logs and breadcrumbs are redacted in your process, before they
@@ -191,7 +198,15 @@ npx flare-redact init --hook         # pre-commit: scans only the lines being ad
 npx flare-redact --scan . --sarif    # CI: exits 1 on a finding, never prints the secret
 ```
 
-Using [pre-commit](https://pre-commit.com)? Add `repo: https://github.com/flare-collection/flare-redact` with `id: flare-redact` ([setup](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in)).
+Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in)):
+
+```yaml
+repos:
+  - repo: https://github.com/flare-collection/flare-redact
+    rev: v1.17.0
+    hooks:
+      - id: flare-redact
+```
 
 ### Test recordings and snapshots
 
@@ -199,6 +214,7 @@ Cassettes, HAR files and snapshots are committed with the code. Clean them
 before they are written, without breaking replay ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-test-recordings-and-snapshots)):
 
 ```python
+import pytest
 from flare_redact.recording import vcr_config as flare_vcr_config
 
 @pytest.fixture(scope="module")
@@ -209,7 +225,10 @@ def vcr_config():
 ```js
 export default { test: { snapshotSerializers: ['flare-redact/snapshot'] } };  // Vitest
 polly.server.any().on('beforePersist', pollyBeforePersist());                  // Polly.js
-// npx flare-redact --har < session.har > session.safe.har                     // any HAR file
+```
+
+```bash
+npx flare-redact --har < session.har > session.safe.har                        # any HAR file
 ```
 
 ### No Node in the stack?
@@ -220,6 +239,10 @@ redacts every record on the node, with no change to the services.
 Point any service at the [sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway)
 and it redacts request bodies on the way to OpenAI or Anthropic, with no code
 change. Or use the [Python, Go, Rust, Java and .NET](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#python-go-rust-java-and-net) engines:
+
+```bash
+pip install flare-redact
+```
 
 ```python
 from flare_redact import create_session
@@ -276,6 +299,28 @@ No. Spread `pinoRedact()` next to your `redact` list, or move the list into
 It runs in your process with no model and no network call, and its patterns are
 bounded and tested against hostile input. `npm run benchmark` measures it on
 your own runtime.
+
+**How do I redact PII in Python before calling OpenAI?**
+`pip install flare-redact`, then `create_session(enable=["pii"]).redact(prompt)`
+before the call and `session.restore(reply)` after it. The Python package has no
+dependencies and gives the same output as the JavaScript one.
+
+**Is there a JavaScript alternative to Microsoft Presidio?**
+Yes. flare-redact finds secrets, card numbers, IBANs, national IDs and, with
+`enable: ['entities']`, names and addresses in prose from cues in 24 languages,
+all in process. Presidio's trained model finds more names with no cue; plug a
+model in with `semanticProvider` if you need that.
+
+**How do I keep secrets out of what Claude Code or Codex sends to the model?**
+Run the agent through the [sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway)
+(`ANTHROPIC_BASE_URL` pointed at it). Keys in files the agent reads are
+replaced before the request leaves your machine. See
+[Coding agents](#coding-agents-claude-code-codex).
+
+**How do I redact OpenTelemetry spans and logs?**
+Wrap your exporter's processor in `RedactingSpanProcessor` or
+`RedactingLogRecordProcessor` from `flare-redact/otel`. Attributes, events,
+status messages and log bodies are redacted; ids, times and token counts stay.
 
 **Does it catch everything?**
 No tool does. Detection is best-effort, and names in prose are found by rules,

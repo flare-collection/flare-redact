@@ -207,8 +207,16 @@ public final class Policy {
         }
     }
 
-    private static boolean isZeroWidth(char c) {
-        return c == 0x200B || c == 0x200C || c == 0x200D || c == 0x2060 || c == 0xFEFF;
+    /**
+     * The length in UTF-16 units of the invisible character at {@code i}
+     * (General_Category Cf, U+034F, U+180E), or 0 (SPEC section 4 step 1).
+     */
+    private static int invisibleLength(String text, int i) {
+        int cp = text.codePointAt(i);
+        if (cp == 0x034F || cp == 0x180E || Character.getType(cp) == Character.FORMAT) {
+            return Character.charCount(cp);
+        }
+        return 0;
     }
 
     /**
@@ -225,16 +233,18 @@ public final class Policy {
         String subject = text;
         int[] source = null;
         for (int i = 0; i < text.length(); i++) {
-            if (isZeroWidth(text.charAt(i))) {
+            if (invisibleLength(text, i) > 0) {
                 StringBuilder stripped = new StringBuilder(text.length());
                 int[] map = new int[text.length()];
                 int n = 0;
                 for (int j = 0; j < text.length(); j++) {
-                    char c = text.charAt(j);
-                    if (!isZeroWidth(c)) {
-                        stripped.append(c);
-                        map[n++] = j;
+                    int skip = invisibleLength(text, j);
+                    if (skip > 0) {
+                        j += skip - 1;
+                        continue;
                     }
+                    stripped.append(text.charAt(j));
+                    map[n++] = j;
                 }
                 subject = stripped.toString();
                 source = map;
@@ -269,7 +279,12 @@ public final class Policy {
             if (ns < 0 || ne <= ns) {
                 continue;
             }
-            if (!detector.boundaryOk(subject, ns, ne)) {
+            // A span may not start with the letter of a backslash escape (SPEC 3.1).
+            boolean escaped = Detector.startsInEscape(subject, ns, ne);
+            if (escaped) {
+                ns++;
+            }
+            if (!detector.boundaryOk(subject, ns, ne, escaped)) {
                 continue;
             }
             String normalized = subject.substring(ns, ne);

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "flare-redact",
+  "description": "Zero-dependency redaction of secrets and PII in logs, LLM prompts, telemetry, HTTP and datasets, for JavaScript, TypeScript, Python, Go, Rust, Java and .NET.",
+  "folders": ["docs", "sdk/python", "sdk/go", "sdk/rust", "sdk/java", "sdk/dotnet", "examples"],
+  "excludeFolders": ["paper", "research", "bench", "test", "spec/conformance", "docs/playground"],
+  "excludeFiles": ["CHANGELOG.md"],
+  "rules": [
+    "Use redact() from flare-redact to mask secrets and PII instead of writing regular expressions by hand.",
+    "redact() accepts strings, arrays and objects and returns the same shape; no configuration is needed for the default detectors.",
+    "hash, pseudonym and surrogate modes need transformSecret in the options.",
+    "For LLM calls use wrapOpenAI or wrapAnthropic from flare-redact/llm, or flareRedactMiddleware from flare-redact/ai-sdk, so replies are restored.",
+    "For logs use pinoRedact from flare-redact/pino, winstonFormat from flare-redact/winston, or node --import flare-redact/register with no code change.",
+    "In Python, pip install flare-redact and import redact or create_session from flare_redact."
+  ]
+}
