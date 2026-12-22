@@ -8,8 +8,10 @@ import { createVault } from './vault.js';
 import {
   bytesText,
   errorChain,
+  graphTooDeep,
   isAtomicObject,
   mapGraph,
+  MAX_GRAPH_DEPTH,
   numberText,
   printedText,
   ownDataProperties,
@@ -180,6 +182,7 @@ function sensitiveFindings(
   policy: PreparedPolicy,
   out: Finding[],
   seen: WeakSet<object>,
+  depth = 0,
 ): Array<[string, string]> {
   const { allow, opts } = policy;
   const rest: Array<[string, string]> = [];
@@ -194,7 +197,7 @@ function sensitiveFindings(
       confidence: 0.98,
     });
   };
-  const visit = (v: unknown, at: string): void => {
+  const visit = (v: unknown, at: string, depth: number): void => {
     if (typeof v === 'string') {
       if (allow(v)) rest.push([v, at]);
       else push(v, at);
@@ -211,6 +214,7 @@ function sensitiveFindings(
       return;
     }
     if (!v || typeof v !== 'object') return;
+    if (depth >= MAX_GRAPH_DEPTH) throw graphTooDeep();
     if (v instanceof PathHit) {
       out.push(pathFinding(at, v.value, opts.includeValues));
       return;
@@ -223,42 +227,42 @@ function sensitiveFindings(
       return;
     }
     if (v instanceof URL) {
-      visit(v.toString(), at);
+      visit(v.toString(), at, depth + 1);
       return;
     }
     if (isAtomicObject(v)) return;
     const view = slotView(v);
     if (view) {
-      visit(view, at);
+      visit(view, at, depth + 1);
       return;
     }
     if (v instanceof Error) {
-      visit(v.message, `${at}.message`);
-      for (const [name, descriptor] of errorChain(v)) visit(descriptor.value, `${at}.${name}`);
+      visit(v.message, `${at}.message`, depth + 1);
+      for (const [name, descriptor] of errorChain(v)) visit(descriptor.value, `${at}.${name}`, depth + 1);
     }
     if (v instanceof Map) {
       let index = 0;
       for (const [k, entry] of v) {
         if (typeof k === 'string') rest.push([k, `${at}.<map-key:${index}>`]);
-        visit(entry, `${at}.<map-value:${index}>`);
+        visit(entry, `${at}.<map-value:${index}>`, depth + 1);
         index++;
       }
       return;
     }
     if (v instanceof Set) {
       let index = 0;
-      for (const entry of v) visit(entry, `${at}[${index++}]`);
+      for (const entry of v) visit(entry, `${at}[${index++}]`, depth + 1);
       return;
     }
     if (Array.isArray(v)) {
-      v.forEach((entry, i) => visit(entry, `${at}[${i}]`));
+      v.forEach((entry, i) => visit(entry, `${at}[${i}]`, depth + 1));
       return;
     }
     for (const [k, descriptor] of ownDataProperties(v)) {
-      visit(descriptor.value, `${at}.${typeof k === 'symbol' ? `[${String(k)}]` : k}`);
+      visit(descriptor.value, `${at}.${typeof k === 'symbol' ? `[${String(k)}]` : k}`, depth + 1);
     }
   };
-  visit(value, path);
+  visit(value, path, depth);
   return rest;
 }
 
@@ -274,7 +278,7 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
     out.push(path ? { ...safe, ...location, path } : { ...safe, ...location });
   };
 
-  const walk = (value: unknown, path: string): void => {
+  const walk = (value: unknown, path: string, depth = 0): void => {
     if (typeof value === 'string') {
       const hits = scanString(value, dets, allow, opts);
       let cursor = 0;
@@ -292,25 +296,26 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
         push(h, { line, column: start - lineStart + 1 }, path || undefined);
       }
     } else if (value && typeof value === 'object') {
+      if (depth >= MAX_GRAPH_DEPTH) throw graphTooDeep();
       if (seen.has(value)) return;
       seen.add(value);
       if (value instanceof Error) {
-        walk(value.message, path ? `${path}.message` : 'message');
-        for (const [key, descriptor] of errorChain(value)) walk(descriptor.value, path ? `${path}.${key}` : key);
+        walk(value.message, path ? `${path}.message` : 'message', depth + 1);
+        for (const [key, descriptor] of errorChain(value)) walk(descriptor.value, path ? `${path}.${key}` : key, depth + 1);
       }
       if (value instanceof URL) {
-        walk(value.toString(), path);
+        walk(value.toString(), path, depth + 1);
         return;
       }
       if (value instanceof Map) {
         let index = 0;
         for (const [key, entry] of value) {
-          walk(key, `${path}.<map-key:${index}>`);
+          walk(key, `${path}.<map-key:${index}>`, depth + 1);
           const at = `${path}.<map-value:${index}>`;
           if (typeof key === 'string' && matchKey(key)) {
-            for (const [text, p] of sensitiveFindings(entry, at, key, policy, out, seenHot)) walk(text, p);
+            for (const [text, p] of sensitiveFindings(entry, at, key, policy, out, seenHot, depth + 1)) walk(text, p, depth + 1);
           } else {
-            walk(entry, at);
+            walk(entry, at, depth + 1);
           }
           index++;
         }
@@ -318,20 +323,20 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
       }
       if (value instanceof Set) {
         let index = 0;
-        for (const entry of value) walk(entry, `${path}[${index++}]`);
+        for (const entry of value) walk(entry, `${path}[${index++}]`, depth + 1);
         return;
       }
       if (isAtomicObject(value)) return;
       const view = slotView(value);
       if (view) {
-        walk(view, path);
+        walk(view, path, depth + 1);
         return;
       }
     }
     if (Array.isArray(value)) {
       value.forEach((v, i) => {
         if (v instanceof PathHit) out.push(pathFinding(`${path}[${i}]`, v.value, opts.includeValues));
-        else walk(v, `${path}[${i}]`);
+        else walk(v, `${path}[${i}]`, depth + 1);
       });
     } else if (value && typeof value === 'object') {
       for (const [key, descriptor] of ownDataProperties(value)) {
@@ -341,9 +346,9 @@ function scanPrepared(input: unknown, policy: PreparedPolicy): Finding[] {
         if (v instanceof PathHit) {
           out.push(pathFinding(child, v.value, opts.includeValues));
         } else if (typeof key === 'string' && matchKey(key)) {
-          for (const [text, at] of sensitiveFindings(v, child, key, policy, out, seenHot)) walk(text, at);
+          for (const [text, at] of sensitiveFindings(v, child, key, policy, out, seenHot, depth + 1)) walk(text, at, depth + 1);
         } else {
-          walk(v, child);
+          walk(v, child, depth + 1);
         }
       }
     }
@@ -369,7 +374,7 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
   const seen = new WeakSet<object>();
   const seenHot = new WeakSet<object>();
 
-  const walk = async (value: unknown, path: string): Promise<void> => {
+  const walk = async (value: unknown, path: string, depth = 0): Promise<void> => {
     if (typeof value === 'string') {
       const localOpts = await resolvedSemanticOptions(value, opts);
       const hits = scanString(value, dets, allow, localOpts);
@@ -394,25 +399,26 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
         out.push(path ? { ...located, path } : located);
       }
     } else if (value && typeof value === 'object') {
+      if (depth >= MAX_GRAPH_DEPTH) throw graphTooDeep();
       if (seen.has(value)) return;
       seen.add(value);
       if (value instanceof Error) {
-        await walk(value.message, path ? `${path}.message` : 'message');
-        for (const [key, descriptor] of errorChain(value)) await walk(descriptor.value, path ? `${path}.${key}` : key);
+        await walk(value.message, path ? `${path}.message` : 'message', depth + 1);
+        for (const [key, descriptor] of errorChain(value)) await walk(descriptor.value, path ? `${path}.${key}` : key, depth + 1);
       }
       if (value instanceof URL) {
-        await walk(value.toString(), path);
+        await walk(value.toString(), path, depth + 1);
         return;
       }
       if (value instanceof Map) {
         let index = 0;
         for (const [key, entry] of value) {
-          await walk(key, `${path}.<map-key:${index}>`);
+          await walk(key, `${path}.<map-key:${index}>`, depth + 1);
           const at = `${path}.<map-value:${index}>`;
           if (typeof key === 'string' && matchKey(key)) {
-            for (const [text, p] of sensitiveFindings(entry, at, key, policy, out, seenHot)) await walk(text, p);
+            for (const [text, p] of sensitiveFindings(entry, at, key, policy, out, seenHot, depth + 1)) await walk(text, p, depth + 1);
           } else {
-            await walk(entry, at);
+            await walk(entry, at, depth + 1);
           }
           index++;
         }
@@ -420,13 +426,13 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
       }
       if (value instanceof Set) {
         let index = 0;
-        for (const entry of value) await walk(entry, `${path}[${index++}]`);
+        for (const entry of value) await walk(entry, `${path}[${index++}]`, depth + 1);
         return;
       }
       if (isAtomicObject(value)) return;
       const view = slotView(value);
       if (view) {
-        await walk(view, path);
+        await walk(view, path, depth + 1);
         return;
       }
     }
@@ -434,7 +440,7 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
       for (let i = 0; i < value.length; i++) {
         const v = value[i] as unknown;
         if (v instanceof PathHit) out.push(pathFinding(`${path}[${i}]`, v.value, opts.includeValues));
-        else await walk(v, `${path}[${i}]`);
+        else await walk(v, `${path}[${i}]`, depth + 1);
       }
     } else if (value && typeof value === 'object') {
       for (const [key, descriptor] of ownDataProperties(value)) {
@@ -444,9 +450,9 @@ async function scanAsyncPrepared(input: unknown, policy: PreparedPolicy): Promis
         if (v instanceof PathHit) {
           out.push(pathFinding(child, v.value, opts.includeValues));
         } else if (typeof key === 'string' && matchKey(key)) {
-          for (const [text, at] of sensitiveFindings(v, child, key, policy, out, seenHot)) await walk(text, at);
+          for (const [text, at] of sensitiveFindings(v, child, key, policy, out, seenHot, depth + 1)) await walk(text, at, depth + 1);
         } else {
-          await walk(v, child);
+          await walk(v, child, depth + 1);
         }
       }
     }

@@ -12,6 +12,7 @@
  * detectors and the sensitive-key rule, which still apply everywhere else.
  */
 import { FlareRedactError } from './engine.js';
+import { graphTooDeep, MAX_GRAPH_DEPTH } from './graph.js';
 
 export type PathSegment =
   | { readonly kind: 'key'; readonly key: string }
@@ -250,6 +251,8 @@ export function applyPaths(input: unknown, rules: readonly CompiledPath[], censo
 
   const walk = (value: unknown, states: readonly number[], path: string): unknown => {
     if (!states.length || !isContainer(value) || onPath.has(value)) return value;
+    // onPath holds the containers from the root to here: its size is the depth.
+    if (onPath.size >= MAX_GRAPH_DEPTH) throw graphTooDeep();
     onPath.add(value);
     try {
       const only = namedKeys(machine, states);
