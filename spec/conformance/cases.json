@@ -293,6 +293,10 @@
     { "name": "vault/reply-other-strings-verbatim", "input": "save Q\"uo\\te\nline\ttab\u0001end", "options": { "terms": ["Q\"uo\\te\nline\ttab\u0001end"] }, "vault": { "placeholderStyle": "readable", "reply": { "leaf": { "note": "[CUSTOM_TERM_1]" }, "text": ["said \"[CUSTOM_TERM_1]\" twice", "{ not json [CUSTOM_TERM_1]", "[CUSTOM_TERM_1]"] } }, "checks": ["vault"] },
     { "name": "vault/capture-json-text-decoded", "input": "{\"url\":\"https://user:p\\\"ss@db.example.com/x\"}", "vault": { "placeholderStyle": "readable", "reply": "user [URL_CREDENTIALS_1]" }, "checks": ["vault"] },
     { "name": "vault/capture-other-text-verbatim", "input": "url https://user:p\\\"ss@db.example.com/x", "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] },
-    { "name": "vault/capture-json-text-invalid-content-verbatim", "input": "[\"ab\\ud800cd\", \"x\\u0041y\"]", "options": { "terms": ["ab\\ud800cd", "x\\u0041y"] }, "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] }
+    { "name": "vault/capture-json-text-invalid-content-verbatim", "input": "[\"ab\\ud800cd\", \"x\\u0041y\"]", "options": { "terms": ["ab\\ud800cd", "x\\u0041y"] }, "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] },
+    { "name": "assignment/json-escaped-quotes", "input": "{\"cmd\":\"password=\\\"hunter2hunter2\\\"\",\"body\":\"{\\\"api_key\\\":\\\"abc123def456\\\",\\\"token\\\":\\\"null\\\"}\"}" },
+    { "name": "assignment/json-escaped-quotes-label", "input": "{\"cmd\":\"password=\\\"hunter2hunter2\\\"\",\"body\":\"{\\\"api_key\\\":\\\"abc123def456\\\"}\"}", "options": { "mode": "label" } },
+    { "name": "vault/keeps-context-json-escaped", "input": "{\"body\":\"{\\\"password\\\":\\\"hunter2hunter2\\\",\\\"api_key\\\":\\\"abc123def456\\\"}\"}", "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] },
+    { "name": "email/long-runs-stay-linear", "input": "a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a@ and first.middle.last@example.com" }
   ]
 }

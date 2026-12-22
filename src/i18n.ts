@@ -107,13 +107,15 @@ function keywordAlternation(): string {
  * characters before an `&` is a value with an `&` in it and runs on past it.
  */
 const ASSIGNED_VALUE =
-  `(?:"(?:[^"\\\\\\r\\n]|\\\\[^\\r\\n])+"` +
+  // \"...\" is a quoted value inside JSON text (`{"cmd":"password=\"x\""}`).
+  `(?:\\\\"(?:[^"\\\\\\r\\n]|\\\\[^"\\r\\n])+\\\\"` +
+  `|"(?:[^"\\\\\\r\\n]|\\\\[^\\r\\n])+"` +
   `|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])+'` +
   `|["']?(?:[^\\s"',;&]{4,}|[^\\s"',;&]{1,3}&[^\\s"',;]*)["']?)`;
 
 /** `password = value` / `密码: value` in any listed language. Unicode-aware. */
 export function assignmentPattern(): RegExp {
-  const source = `(?:${keywordAlternation()})["'\\s]*[:=]\\s*${ASSIGNED_VALUE}`;
+  const source = `(?:${keywordAlternation()})["'\\\\\\s]*[:=]\\s*${ASSIGNED_VALUE}`;
   return new RegExp(expandDottedI(source), 'giu');
 }
 

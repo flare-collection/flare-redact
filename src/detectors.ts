@@ -179,7 +179,7 @@ export const SENSITIVE_PATH_DETECTOR: Detector = {
 const AUTH_SCHEME_MASK = /^([\s\S]*[ \t])[^ \t]+$/u;
 const URL_CREDENTIALS_MASK = /^([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa]))[\s\S]+(@|%40)$/;
 const COOKIE_MASK = /^((?:set-)?cookie["']?[ \t]*:[ \t]*["']?)[\s\S]*?(["']?)$/i;
-const ASSIGNMENT_MASK = /^([\s\S]*?[:=]\s*["']?)[\s\S]+?(["']?)$/u;
+const ASSIGNMENT_MASK = /^([\s\S]*?[:=]\s*(?:\\"|["'])?)[\s\S]+?((?:\\"|["'])?)$/u;
 
 /**
  * Every built-in detector except entity recognition, in priority order. The
@@ -382,7 +382,7 @@ export const CORE_DETECTORS: Detector[] = [
     // Everything after the operator and an opening quote, up to a closing quote:
     // a quoted passphrase is masked whole, spaces and all.
     // A literal null, boolean or undefined is no secret: `password: null`.
-    reject: [/^[\s\S]*?[:=]\s*["']?(?:null|nil|none|true|false|undefined)["']?$/iu],
+    reject: [/^[\s\S]*?[:=]\s*(?:\\"|["'])?(?:null|nil|none|true|false|undefined)(?:\\"|["'])?$/iu],
     mask: (m) => m.replace(ASSIGNMENT_MASK, '$1***$2'),
     keep: contextKeeper(ASSIGNMENT_MASK),
     default: true,
@@ -394,7 +394,9 @@ export const CORE_DETECTORS: Detector[] = [
     why: 'Personal data that usually does not belong in logs.',
     // `%40` too, the form an address takes in a URL query (`?email=bob%40x.io`);
     // the mask keeps whichever form it found, so the URL stays valid.
-    pattern: /\b[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b/g,
+    // The parts are capped at their RFC 5321 lengths: unbounded, a long run of
+    // address characters made every start position rescan to the end.
+    pattern: /\b[A-Za-z0-9._%+-]{1,64}(?:@|%40)[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g,
     mask: (m) => m.replace(/^([\s\S])[^@]*(@|%40)[\s\S]*$/, '$1***$2***'),
     default: true,
     tags: ['pii'],
