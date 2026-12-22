@@ -67,3 +67,33 @@ test('redactStream fails closed when a line grows past the limit', async () => {
   const error = await failed;
   assert.match(String(error.message), /exceeds the configured limit of 16/);
 });
+
+test('redactStream masks a value on the line after its key, like redact()', async () => {
+  const { redact } = await import('../dist/index.js');
+  const inputs = [
+    'password:\n  Hunter2Hunter2xyz\n',
+    'before\npassword =\n\n  Hunter2Hunter2xyz\nafter bob@x.io\n',
+    '"db_password":   \r\n  "Hunter2Hunter2xyz"\r\n',
+    'Authorization:\n Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U\n',
+    'Note:\nnothing secret here\n',
+    'token:\nHunter2Hunter2xyz',
+  ];
+  for (const input of inputs) {
+    const whole = await run([input]);
+    assert.equal(whole, redact(input), JSON.stringify(input));
+    const byChar = await run([...input]);
+    assert.equal(byChar, redact(input), JSON.stringify(input));
+  }
+  assert.doesNotMatch(await run(['password:\n', '  Hunter2Hunter2xyz\n']), /Hunter2/);
+});
+
+test('redactStream holds only a few lines while it waits for a value', async () => {
+  // A key line followed by many blank lines is let go, not buffered forever.
+  const s = redactStream();
+  let first = '';
+  s.once('data', (c) => { first = c.toString(); });
+  s.write('secret:\n' + '\n'.repeat(50));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(first, /^secret:\n\n/);
+  s.end();
+});
