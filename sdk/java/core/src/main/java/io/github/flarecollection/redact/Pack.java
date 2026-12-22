@@ -332,6 +332,7 @@ public final class Pack {
             throw new PackException(where + ": mask must be a JSON object");
         }
         b.mask = buildMask((Map<?, ?>) spec.get("mask"), where);
+        b.keep = buildKeep((Map<?, ?>) spec.get("mask"), where);
 
         if (spec.get("context") instanceof Map) {
             Map<?, ?> context = (Map<?, ?>) spec.get("context");
@@ -443,6 +444,25 @@ public final class Pack {
             default:
                 throw new PackException(where + ": unknown mask type \"" + type + "\"");
         }
+    }
+
+    /**
+     * The pattern a {@code replace} mask marked {@code context} keeps around the
+     * secret (SPEC section 7); {@code null} for every other mask.
+     */
+    private static Pattern buildKeep(Map<?, ?> spec, String where) {
+        if (!spec.containsKey("context")) {
+            return null;
+        }
+        if (!Boolean.TRUE.equals(spec.get("context"))) {
+            throw new PackException(where + ": mask.context must be true when set");
+        }
+        String replacement = spec.get("replacement") instanceof String ? (String) spec.get("replacement") : "";
+        if (!"replace".equals(spec.get("type")) || !(replacement.equals("$1***") || replacement.equals("$1***$2"))) {
+            throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1*** or $1***$2");
+        }
+        String flags = spec.get("flags") instanceof String ? (String) spec.get("flags") : "";
+        return compile(string(spec.get("pattern")), flags, where + " mask", false);
     }
 
     /** Substitute {@code $1}...{@code $9} and {@code $$} in a mask replacement template. */

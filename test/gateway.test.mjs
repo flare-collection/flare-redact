@@ -321,7 +321,7 @@ test('SSE: a captured value with quotes keeps the structure of OpenAI tool argum
   const parsed = JSON.parse(openaiParts(text).args[0]);
   assert.equal(parsed.amount, 10);
   assert.deepEqual(Object.keys(parsed), ['amount', 'callback']);
-  assert.ok(parsed.callback.startsWith('https://user:pa","extra":true'), 'the captured value is restored, as a value');
+  assert.ok(parsed.callback.startsWith('pa","extra":true'), 'the captured password is restored, as a value');
 });
 
 test('SSE: parallel tool calls keep their own text', async () => {

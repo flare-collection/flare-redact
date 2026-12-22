@@ -230,6 +230,30 @@ def _build_mask(spec: Mapping[str, Any], where: str) -> Callable[[str], str]:
     raise PackError(f"{where}: unknown mask type {kind!r}")
 
 
+def _build_keep(spec: Mapping[str, Any], where: str) -> Callable[[str], Optional[Tuple[str, str]]]:
+    """The context a ``replace`` mask marked ``context`` keeps: group 1 before the
+    secret and group 2 after it (SPEC section 7)."""
+    if spec.get("context") is not True:
+        raise PackError(f"{where}: mask.context must be true when set")
+    if spec.get("type") != "replace" or spec.get("replacement") not in ("$1***", "$1***$2"):
+        raise PackError(f"{where}: mask.context needs a replace mask whose replacement is $1*** or $1***$2")
+    regex = _compile(str(spec["pattern"]), str(spec.get("flags", "")), f"{where} mask", portable=False)
+
+    def keep(value: str) -> Optional[Tuple[str, str]]:
+        match = regex.fullmatch(value)
+        if match is None:
+            return None
+        prefix = match.group(1) or ""
+        suffix = (match.group(2) if (match.re.groups or 0) >= 2 else None) or ""
+        if len(prefix) + len(suffix) >= len(value):
+            return None
+        if not value.startswith(prefix) or not value.endswith(suffix):
+            return None
+        return prefix, suffix
+
+    return keep
+
+
 def _build_validator(spec: Mapping[str, Any], where: str) -> Callable[[str], bool]:
     name = spec.get("name")
 
@@ -317,7 +341,7 @@ class Detector:
         "id", "label", "why", "regex", "capture", "before", "after", "reject",
         "validators", "mask", "default", "tags", "risk", "priority", "confidence",
         "refine", "prefilter", "prefilter_regex", "context_positive", "context_negative",
-        "context_window",
+        "context_window", "keep",
     )
 
     def __init__(
@@ -343,8 +367,13 @@ class Detector:
         context_positive: Optional["re.Pattern[str]"] = None,
         context_negative: Optional["re.Pattern[str]"] = None,
         context_window: int = 80,
+        keep: Optional[Callable[[str], Optional[Tuple[str, str]]]] = None,
     ) -> None:
         self.id = id
+        #: For a match that carries context (``password=``, ``Bearer``, quotes):
+        #: the text before and after the secret, which every replacement but the
+        #: mask keeps (SPEC section 7). None when the whole match is the secret.
+        self.keep = keep
         self.label = label
         self.why = why
         self.regex = regex
@@ -414,6 +443,7 @@ class Detector:
             why=why,
             regex=regex,
             mask=_build_mask(mask_spec, where),
+            keep=_build_keep(mask_spec, where) if "context" in mask_spec else None,
             risk=risk,
             confidence=confidence,
             default=default,

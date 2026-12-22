@@ -255,12 +255,29 @@ pub struct Detector {
     pub(crate) reject: Vec<Regex>,
     pub(crate) validators: Vec<Validator>,
     pub(crate) mask: Mask,
+    /// For a match that carries context (`password=`, a scheme, quotes): the
+    /// full-match pattern whose group 1 is the text before the secret and
+    /// group 2 the text after it, which every replacement but the mask keeps
+    /// (SPEC §7). `None` when the whole match is the secret.
+    pub(crate) keep: Option<Regex>,
     pub(crate) context_positive: Option<Regex>,
     pub(crate) context_negative: Option<Regex>,
     pub(crate) context_window: usize,
 }
 
 impl Detector {
+    /// The text before and after the secret of a match that carries context,
+    /// or `None` when the whole match is the secret (SPEC §7).
+    pub(crate) fn kept<'a>(&self, value: &'a str) -> Option<(&'a str, &'a str)> {
+        let captures = self.keep.as_ref()?.captures(value)?;
+        let prefix = captures.get(1).map_or("", |m| m.as_str());
+        let suffix = captures.get(2).map_or("", |m| m.as_str());
+        if prefix.len() + suffix.len() >= value.len() || !value.starts_with(prefix) || !value.ends_with(suffix) {
+            return None;
+        }
+        Some((&value[..prefix.len()], &value[value.len() - suffix.len()..]))
+    }
+
     /// Whether `selector` names this detector or one of its tags.
     pub fn matches_selector(&self, selector: &str) -> bool {
         self.id == selector || self.tags.iter().any(|tag| tag == selector)
@@ -562,6 +579,28 @@ fn build_mask(spec: &serde_json::Value, context: &str) -> Result<Mask, Error> {
     })
 }
 
+/// The pattern a `replace` mask marked `context` keeps around the secret
+/// (SPEC §7); `None` for every other mask.
+fn build_keep(spec: &serde_json::Value, context: &str) -> Result<Option<Regex>, Error> {
+    let Some(flag) = spec.get("context") else { return Ok(None) };
+    if flag.as_bool() != Some(true) {
+        return Err(Error::Pack(format!("{context}: mask.context must be true when set")));
+    }
+    let replacement = json_str(spec, "replacement").unwrap_or_default();
+    if json_str(spec, "type").as_deref() != Some("replace") || (replacement != "$1***" && replacement != "$1***$2") {
+        return Err(Error::Pack(format!(
+            "{context}: mask.context needs a replace mask whose replacement is $1*** or $1***$2"
+        )));
+    }
+    Ok(Some(compile(
+        &json_str(spec, "pattern").unwrap_or_default(),
+        &json_str(spec, "flags").unwrap_or_default(),
+        &format!("{context} mask"),
+        false,
+        Anchor::Full,
+    )?))
+}
+
 fn build_validator(spec: &serde_json::Value, context: &str) -> Result<Validator, Error> {
     let name = json_str(spec, "name").unwrap_or_default();
     Ok(match name.as_str() {
@@ -681,6 +720,7 @@ fn compile_detector(document: DetectorDocument) -> Result<Detector, Error> {
         reject,
         validators,
         mask: build_mask(&document.mask, &context)?,
+        keep: build_keep(&document.mask, &context)?,
         context_positive,
         context_negative,
         context_window,
@@ -786,6 +826,7 @@ pub(crate) fn make_terms_detector(
         reject: Vec::new(),
         validators: Vec::new(),
         mask: Mask::Terms(matcher),
+        keep: None,
         context_positive: None,
         context_negative: None,
         context_window: 80,

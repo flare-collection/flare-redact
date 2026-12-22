@@ -111,6 +111,22 @@ namespace FlareRedact
             return Keywords.IsSensitiveKeyName;
         }
 
+        /// <summary>
+        /// Replace only the secret of a match that carries context: the key name,
+        /// scheme and quotes stay, so <c>{"api_key":"k"}</c> stays JSON (SPEC section 7).
+        /// </summary>
+        private static Func<string, Detector, string> SecretOnly(Func<string, Detector, string> replace)
+        {
+            return (value, detector) =>
+            {
+                var kept = detector.Kept(value);
+                if (kept == null) return replace(value, detector);
+                var (prefix, suffix) = kept.Value;
+                string secret = value.Substring(prefix.Length, value.Length - prefix.Length - suffix.Length);
+                return prefix + replace(secret, detector) + suffix;
+            };
+        }
+
         private static Func<string, Detector, string> Replacer(RedactOptions options)
         {
             if (options.MaskFunction != null) return options.MaskFunction;
@@ -123,16 +139,16 @@ namespace FlareRedact
             switch (options.Mode)
             {
                 case Mode.Label:
-                    return (_, detector) => "[REDACTED:" + detector.Id + "]";
+                    return SecretOnly((_, detector) => "[REDACTED:" + detector.Id + "]");
                 case Mode.Hash:
                     Transforms.RequireSecret(secret);
-                    return (value, detector) => detector.Id + "_" + Transforms.HmacFingerprint(secret, value, 16);
+                    return SecretOnly((value, detector) => detector.Id + "_" + Transforms.HmacFingerprint(secret, value, 16));
                 case Mode.Pseudonym:
                     Transforms.RequireSecret(secret);
-                    return (value, _) => Transforms.Pseudonymize(value, secret);
+                    return SecretOnly((value, _) => Transforms.Pseudonymize(value, secret));
                 case Mode.Surrogate:
                     Transforms.RequireSecret(secret);
-                    return (value, detector) => Transforms.Surrogate(value, detector.Id, secret);
+                    return SecretOnly((value, detector) => Transforms.Surrogate(value, detector.Id, secret));
                 default:
                     return (value, detector) => detector.Mask(value);
             }

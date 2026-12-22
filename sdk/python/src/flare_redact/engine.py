@@ -289,14 +289,29 @@ def make_replacer(options: Options) -> MaskFn:
     secret = options.transform_secret or ""
     mode = options.mode
     if mode == "label":
-        return lambda _value, detector: f"[REDACTED:{detector.id}]"
+        return _secret_only(lambda _value, detector: f"[REDACTED:{detector.id}]")
     if mode == "hash":
-        return lambda value, detector: f"{detector.id}_{hmac_fingerprint(secret, value)}"
+        return _secret_only(lambda value, detector: f"{detector.id}_{hmac_fingerprint(secret, value)}")
     if mode == "pseudonym":
-        return lambda value, _detector: pseudonymize(value, secret)
+        return _secret_only(lambda value, _detector: pseudonymize(value, secret))
     if mode == "surrogate":
-        return lambda value, detector: surrogate(value, detector.id, secret)
+        return _secret_only(lambda value, detector: surrogate(value, detector.id, secret))
     return lambda value, detector: detector.mask(value)
+
+
+def _secret_only(replace: MaskFn) -> MaskFn:
+    """Replace only the secret of a match that carries context: the key name,
+    scheme and quotes stay, so ``{"api_key":"k"}`` stays JSON (SPEC section 7)."""
+
+    def apply(value: str, detector: Any) -> str:
+        keep = getattr(detector, "keep", None)
+        kept = keep(value) if keep is not None else None
+        if kept is None:
+            return replace(value, detector)
+        prefix, suffix = kept
+        return prefix + replace(value[len(prefix) : len(value) - len(suffix)], detector) + suffix
+
+    return apply
 
 
 # --------------------------------------------------------------------------- #

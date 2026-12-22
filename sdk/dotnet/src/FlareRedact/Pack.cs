@@ -298,6 +298,7 @@ namespace FlareRedact
             }
             if (!(Get(spec, "mask") is IDictionary<string, object?> mask)) throw new PackException(where + ": mask must be a JSON object");
             detector.Mask = BuildMask(mask, where);
+            detector.Keep = BuildKeep(mask, where);
 
             if (Get(spec, "context") is IDictionary<string, object?> context)
             {
@@ -355,6 +356,23 @@ namespace FlareRedact
                     }
                     return named;
             }
+        }
+
+        /// <summary>
+        /// The pattern a <c>replace</c> mask marked <c>context</c> keeps around the
+        /// secret (SPEC section 7); null for every other mask.
+        /// </summary>
+        private static Regex? BuildKeep(IDictionary<string, object?> spec, string where)
+        {
+            if (!spec.ContainsKey("context")) return null;
+            if (!(Get(spec, "context") is bool flag) || !flag) throw new PackException(where + ": mask.context must be true when set");
+            string replacement = Str(Get(spec, "replacement"));
+            if (Str(Get(spec, "type")) != "replace" || (replacement != "$1***" && replacement != "$1***$2"))
+            {
+                throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1*** or $1***$2");
+            }
+            string flags = Get(spec, "flags") as string ?? "";
+            return Compile(Str(Get(spec, "pattern")), flags, where + " mask", false, Anchor.Whole);
         }
 
         private static Func<string, string> BuildMask(IDictionary<string, object?> spec, string where)

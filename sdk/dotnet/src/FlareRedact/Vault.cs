@@ -116,9 +116,14 @@ namespace FlareRedact
             return Policy.Rewrite(text, hit =>
             {
                 if (json < 0) json = Restorers.IsJsonDocument(text) ? 1 : 0;
-                string value = hit.Value;
+                // Only the secret becomes a placeholder; a key name, scheme or quotes
+                // around it stay, so DB_PASSWORD=... keeps its name (SPEC section 11).
+                var kept = hit.Detector.Kept(hit.Value);
+                string prefix = kept?.Prefix ?? "";
+                string suffix = kept?.Suffix ?? "";
+                string value = hit.Value.Substring(prefix.Length, hit.Value.Length - prefix.Length - suffix.Length);
                 if (json == 1) value = Restorers.DecodeJsonStringContent(value) ?? value;
-                return Mint(value, hit.Detector.Id);
+                return prefix + Mint(value, hit.Detector.Id) + suffix;
             });
         }
 

@@ -340,7 +340,12 @@ export function createVault(opts: VaultOptions = {}): Vault {
     let cursor = 0;
     for (const h of hits) {
       out += text.slice(cursor, h.start);
-      out += mint(json ? (decodeJsonStringContent(h.value) ?? h.value) : h.value, h.det.id);
+      // Only the secret becomes a placeholder; a key name, scheme or quotes
+      // around it stay, so `DB_PASSWORD=…` keeps its name and JSON stays JSON.
+      const kept = h.det.keep?.(h.value);
+      const [prefix, suffix] = kept ?? ['', ''];
+      const value = kept ? h.value.slice(prefix.length, h.value.length - suffix.length) : h.value;
+      out += prefix + mint(json ? (decodeJsonStringContent(value) ?? value) : value, h.det.id) + suffix;
       cursor = h.end!;
     }
     return out + text.slice(cursor);

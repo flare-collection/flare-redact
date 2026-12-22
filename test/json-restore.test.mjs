@@ -12,9 +12,10 @@ import { createAgentFlow } from '../dist/agent.js';
 // A quote, a backslash and control characters, and one that reads like JSON.
 const AWKWARD = 'Q"uo\\te\nline\ttab\u0001end';
 const FIELDS = 'x","extra":true,"note":"y';
-// A URL whose credentials hold a quoted fragment: url_credentials, a default
-// detector, captures it whole.
-const URL_WITH_QUOTES = `https://user:pa${FIELDS}@example.com/pay`;
+// A URL whose password holds a quoted fragment: url_credentials, a default
+// detector, finds it, and the vault turns the password into a placeholder.
+const PASSWORD_WITH_QUOTES = `pa${FIELDS}`;
+const URL_WITH_QUOTES = `https://user:${PASSWORD_WITH_QUOTES}@example.com/pay`;
 const PH = /\[FR_[A-Z_]+_[0-9a-f]{24}\]/g;
 const placeholderIn = (value) => JSON.stringify(value).match(PH)?.[0];
 const split = (text, at) => [text.slice(0, at), text.slice(at)];
@@ -44,7 +45,28 @@ test('a restored value keeps the structure of JSON text', () => {
   const parsed = JSON.parse(restored);
   assert.equal(parsed.amount, 10);
   assert.deepEqual(Object.keys(parsed), ['amount', 'callback']);
-  assert.ok(URL_WITH_QUOTES.startsWith(parsed.callback));
+  assert.equal(parsed.callback, PASSWORD_WITH_QUOTES);
+});
+
+test('a vault keeps the key name, scheme and quotes around a secret', () => {
+  // Only the secret becomes a placeholder: an agent reading a .env file still
+  // sees which variable holds it, and JSON text stays JSON.
+  const vault = createVault({ placeholderStyle: 'readable' });
+  const cases = [
+    ['GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456', 'GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]'],
+    ['{"api_key":"abc123def456ghi789jkl"}', '{"api_key":"[GENERIC_ASSIGNMENT_2]"}'],
+    ['password: "my pass phrase"', 'password: "[GENERIC_ASSIGNMENT_3]"'],
+    ['Authorization: ApiKey abcdefghijklmnop12345', 'Authorization: ApiKey [AUTHORIZATION_SCHEME_1]'],
+    ['Cookie: sid=8f14e45fceea167a5a36; theme=dark', 'Cookie: [COOKIE_HEADER_1]'],
+    ['postgres://admin:s3cr3tPass@db.internal:5432/app', 'postgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app'],
+  ];
+  for (const [input, expected] of cases) {
+    const redacted = vault.redact(input);
+    assert.equal(redacted, expected);
+    assert.equal(vault.restore(redacted), input);
+  }
+  assert.deepEqual(JSON.parse(vault.redact('{"password":"x\\"y1234"}')), { password: '[GENERIC_ASSIGNMENT_4]' });
+  assert.equal(vault.restore('[GENERIC_ASSIGNMENT_4]'), 'x"y1234', 'stored decoded from JSON text');
 });
 
 // The awkward value is not a built-in detector match, so it is a custom term.
@@ -280,14 +302,14 @@ const JSON_WITH_ESCAPE = '{"url":"https://user:p\\"ss@db.example.com/x"}';
 test('a value captured from JSON text round-trips through JSON exactly', () => {
   const vault = createVault({ placeholderStyle: 'readable' });
   assert.equal(vault.restore(vault.redact(JSON_WITH_ESCAPE)), JSON_WITH_ESCAPE);
-  assert.deepEqual(vault.entries(), [['[URL_CREDENTIALS_1]', 'https://user:p"ss@']]);
-  assert.equal(vault.restore('[URL_CREDENTIALS_1]'), 'https://user:p"ss@');
+  assert.deepEqual(vault.entries(), [['[URL_CREDENTIALS_1]', 'p"ss']]);
+  assert.equal(vault.restore('[URL_CREDENTIALS_1]'), 'p"ss');
 });
 
 test('a value captured from other text is stored as captured', () => {
   const vault = createVault({ placeholderStyle: 'readable' });
   vault.redact('url https://user:p\\"ss@db.example.com/x');
-  assert.equal(vault.entries()[0][1], 'https://user:p\\"ss@');
+  assert.equal(vault.entries()[0][1], 'p\\"ss');
 });
 
 test('a capture that is not valid JSON string content is stored as captured', () => {
