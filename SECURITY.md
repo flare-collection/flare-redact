@@ -15,6 +15,16 @@ anonymous, which is completely fine.
 Supported versions: the latest released version on npm. Please make sure you can
 reproduce on that before reporting.
 
+## Published advisories
+
+| Advisory | Severity | Fixed in |
+|---|---|---|
+| [GHSA-3w4p-rh85-rprm](https://github.com/flare-collection/flare-redact/security/advisories/GHSA-3w4p-rh85-rprm): non-string values under sensitive keys were not redacted | medium | 1.13.1 |
+| [GHSA-h8xg-cv97-3pfp](https://github.com/flare-collection/flare-redact/security/advisories/GHSA-h8xg-cv97-3pfp): password-only connection URLs were not masked | medium | 1.10.4 |
+| [GHSA-4c5j-9f3p-p7mh](https://github.com/flare-collection/flare-redact/security/advisories/GHSA-4c5j-9f3p-p7mh): restored values could change the structure of tool-call JSON | medium | 1.10.0 |
+| [GHSA-x2x8-c4pf-r947](https://github.com/flare-collection/flare-redact/security/advisories/GHSA-x2x8-c4pf-r947): quadratic time in `url_credentials` | high | 1.10.0 |
+| [GHSA-2jx3-6xv8-798v](https://github.com/flare-collection/flare-redact/security/advisories/GHSA-2jx3-6xv8-798v): spaced IBANs, grouped PII and some PEM keys passed through | medium | 1.7.0 |
+
 ## Security scope
 
 Detection is best-effort and cannot prove that input is free of PII. Built-in

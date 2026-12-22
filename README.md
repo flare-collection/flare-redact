@@ -37,6 +37,11 @@ Redaction by field name only hides the fields you remembered to list.
 **flare-redact** looks at the values themselves, so the AWS key pasted into a
 `note` field and the card number inside a stack trace are masked too.
 
+It runs in your process with no model, no service and no dependencies, which
+makes it a lighter alternative to Microsoft Presidio and redact-pii. The same
+detectors ship for [Python, Go, Rust, Java and .NET](#no-node-in-the-stack),
+and all six give the same output on a shared conformance corpus.
+
 ```js
 import { redact } from 'flare-redact';
 
@@ -294,6 +299,28 @@ No. Spread `pinoRedact()` next to your `redact` list, or move the list into
 It runs in your process with no model and no network call, and its patterns are
 bounded and tested against hostile input. `npm run benchmark` measures it on
 your own runtime.
+
+**How do I redact PII in Python before calling OpenAI?**
+`pip install flare-redact`, then `create_session(enable=["pii"]).redact(prompt)`
+before the call and `session.restore(reply)` after it. The Python package has no
+dependencies and gives the same output as the JavaScript one.
+
+**Is there a JavaScript alternative to Microsoft Presidio?**
+Yes. flare-redact finds secrets, card numbers, IBANs, national IDs and, with
+`enable: ['entities']`, names and addresses in prose from cues in 24 languages,
+all in process. Presidio's trained model finds more names with no cue; plug a
+model in with `semanticProvider` if you need that.
+
+**How do I keep secrets out of what Claude Code or Codex sends to the model?**
+Run the agent through the [sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway)
+(`ANTHROPIC_BASE_URL` pointed at it). Keys in files the agent reads are
+replaced before the request leaves your machine. See
+[Coding agents](#coding-agents-claude-code-codex).
+
+**How do I redact OpenTelemetry spans and logs?**
+Wrap your exporter's processor in `RedactingSpanProcessor` or
+`RedactingLogRecordProcessor` from `flare-redact/otel`. Attributes, events,
+status messages and log bodies are redacted; ids, times and token counts stay.
 
 **Does it catch everything?**
 No tool does. Detection is best-effort, and names in prose are found by rules,
