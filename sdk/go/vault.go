@@ -124,7 +124,15 @@ func (v *Vault) redactStringLocked(text string) (string, error) {
 	// JSON escapes it exactly once and restoring it into prose gives the value.
 	jsonText := -1
 	out, err := v.policy.rewrite(text, func(h hit) string {
-		value := h.value
+		// Only the secret becomes a placeholder; a key name, scheme or quotes
+		// around it stay, so DB_PASSWORD=... keeps its name (SPEC section 11).
+		value, prefix, suffix := h.value, "", ""
+		if h.detector.keep != nil {
+			if p, s, ok := h.detector.keep(h.value); ok {
+				prefix, suffix = p, s
+				value = h.value[len(p) : len(h.value)-len(s)]
+			}
+		}
 		if jsonText < 0 {
 			jsonText = 0
 			if IsJSONDocument(text) {
@@ -140,7 +148,7 @@ func (v *Vault) redactStringLocked(text string) (string, error) {
 		if err != nil && mintErr == nil {
 			mintErr = err
 		}
-		return placeholder
+		return prefix + placeholder + suffix
 	})
 	if mintErr != nil {
 		return "", mintErr

@@ -130,6 +130,21 @@ public final class Policy {
         return Keywords::isSensitiveKeyName;
     }
 
+    /**
+     * Replace only the secret of a match that carries context: the key name,
+     * scheme and quotes stay, so {@code {"api_key":"k"}} stays JSON (SPEC section 7).
+     */
+    private static BiFunction<String, Detector, String> secretOnly(BiFunction<String, Detector, String> replace) {
+        return (value, detector) -> {
+            String[] kept = detector.kept(value);
+            if (kept == null) {
+                return replace.apply(value, detector);
+            }
+            String secret = value.substring(kept[0].length(), value.length() - kept[1].length());
+            return kept[0] + replace.apply(secret, detector) + kept[1];
+        };
+    }
+
     private static BiFunction<String, Detector, String> replacer(RedactOptions options) {
         if (options.maskFunction != null) {
             return options.maskFunction;
@@ -141,16 +156,16 @@ public final class Policy {
         String secret = options.transformSecret;
         switch (options.mode) {
             case LABEL:
-                return (value, detector) -> "[REDACTED:" + detector.id + "]";
+                return secretOnly((value, detector) -> "[REDACTED:" + detector.id + "]");
             case HASH:
                 Transforms.requireSecret(secret);
-                return (value, detector) -> detector.id + "_" + Transforms.hmacFingerprint(secret, value, 16);
+                return secretOnly((value, detector) -> detector.id + "_" + Transforms.hmacFingerprint(secret, value, 16));
             case PSEUDONYM:
                 Transforms.requireSecret(secret);
-                return (value, detector) -> Transforms.pseudonymize(value, secret);
+                return secretOnly((value, detector) -> Transforms.pseudonymize(value, secret));
             case SURROGATE:
                 Transforms.requireSecret(secret);
-                return (value, detector) -> Transforms.surrogate(value, detector.id, secret);
+                return secretOnly((value, detector) -> Transforms.surrogate(value, detector.id, secret));
             case MASK:
             default:
                 return (value, detector) -> detector.mask.apply(value);

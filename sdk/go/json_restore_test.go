@@ -109,8 +109,38 @@ func TestRestoredValueKeepsTheStructureOfJSONText(t *testing.T) {
 	if parsed["amount"] != float64(10) || len(parsed) != 2 {
 		t.Fatalf("structure changed: %v", parsed)
 	}
-	if !strings.HasPrefix(quotedURL, parsed["callback"].(string)) {
+	if parsed["callback"] != `pa","extra":true,"note":"x` {
 		t.Errorf("callback = %q", parsed["callback"])
+	}
+}
+
+func TestVaultKeepsKeyNameSchemeAndQuotes(t *testing.T) {
+	// Only the secret becomes a placeholder (SPEC section 11), so a model still
+	// sees which variable holds it, and JSON text stays JSON.
+	vault := readableVault(t, Options{})
+	cases := [][2]string{
+		{"GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456", "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]"},
+		{`{"api_key":"abc123def456ghi789jkl"}`, `{"api_key":"[GENERIC_ASSIGNMENT_2]"}`},
+		{"postgres://admin:s3cr3tPass@db.internal:5432/app", "postgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app"},
+	}
+	for _, c := range cases {
+		redacted, err := vault.RedactString(c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if redacted != c[1] {
+			t.Errorf("redact %q = %q, want %q", c[0], redacted, c[1])
+		}
+		if got := vault.RestoreString(redacted); got != c[0] {
+			t.Errorf("restore = %q", got)
+		}
+	}
+	policy, err := Compile(Options{Mode: ModeLabel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := policy.RedactString("DB_PASSWORD=hunter2hunter2"); err != nil || got != "DB_PASSWORD=[REDACTED:generic_assignment]" {
+		t.Errorf("label = %q, %v", got, err)
 	}
 }
 
@@ -177,11 +207,11 @@ func TestValueCapturedFromJSONTextRoundTripsExactly(t *testing.T) {
 	if got := vault.RestoreString(redacted); got != input {
 		t.Errorf("round trip = %s", got)
 	}
-	want := [][2]string{{"[URL_CREDENTIALS_1]", `https://user:p"ss@`}}
+	want := [][2]string{{"[URL_CREDENTIALS_1]", `p"ss`}}
 	if got := vault.Entries(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Entries = %q", got)
 	}
-	if got := vault.RestoreString("[URL_CREDENTIALS_1]"); got != `https://user:p"ss@` {
+	if got := vault.RestoreString("[URL_CREDENTIALS_1]"); got != `p"ss` {
 		t.Errorf("prose restore = %s", got)
 	}
 }
@@ -191,7 +221,7 @@ func TestValueCapturedFromOtherTextIsStoredAsCaptured(t *testing.T) {
 	if _, err := vault.RedactString(`url https://user:p\"ss@db.example.com/x`); err != nil {
 		t.Fatal(err)
 	}
-	if got := vault.Entries()[0][1]; got != `https://user:p\"ss@` {
+	if got := vault.Entries()[0][1]; got != `p\"ss` {
 		t.Errorf("original = %s", got)
 	}
 }

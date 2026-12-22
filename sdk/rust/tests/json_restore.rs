@@ -70,7 +70,24 @@ fn a_restored_value_keeps_the_structure_of_json_text() {
     let parsed = parse(&vault.restore_str(&args));
     assert_eq!(parsed["amount"], json!(10));
     assert_eq!(parsed.as_object().expect("object").len(), 2);
-    assert!(QUOTED_URL.starts_with(parsed["callback"].as_str().expect("string")));
+    assert_eq!(parsed["callback"], json!(r#"pa","extra":true,"note":"x"#));
+}
+
+#[test]
+fn a_vault_keeps_the_key_name_scheme_and_quotes() {
+    // Only the secret becomes a placeholder (SPEC §11), so a model still sees
+    // which variable holds it, and JSON text stays JSON.
+    let mut vault = readable_vault(Options::new());
+    let cases = [
+        ("GITHUB_TOKEN=ghp_R4nd0mF4k3T0k3nF0rT3st1ngOnly0123456", "GITHUB_TOKEN=[GENERIC_ASSIGNMENT_1]"),
+        (r#"{"api_key":"abc123def456ghi789jkl"}"#, r#"{"api_key":"[GENERIC_ASSIGNMENT_2]"}"#),
+        ("postgres://admin:s3cr3tPass@db.internal:5432/app", "postgres://admin:[URL_CREDENTIALS_1]@db.internal:5432/app"),
+    ];
+    for (input, expected) in cases {
+        let redacted = vault.redact_str(input).expect("redact");
+        assert_eq!(redacted, expected);
+        assert_eq!(vault.restore_str(&redacted), input);
+    }
 }
 
 #[test]
@@ -137,12 +154,12 @@ fn value_captured_from_json_text_round_trips_exactly() {
         vault.entries(),
         vec![(
             "[URL_CREDENTIALS_1]".to_string(),
-            r#"https://user:p"ss@"#.to_string()
+            r#"p"ss"#.to_string()
         )]
     );
     assert_eq!(
         vault.restore_str("[URL_CREDENTIALS_1]"),
-        r#"https://user:p"ss@"#
+        r#"p"ss"#
     );
 }
 
@@ -152,7 +169,7 @@ fn value_captured_from_other_text_is_stored_as_captured() {
     vault
         .redact_str(r#"url https://user:p\"ss@db.example.com/x"#)
         .expect("redact");
-    assert_eq!(vault.entries()[0].1, r#"https://user:p\"ss@"#);
+    assert_eq!(vault.entries()[0].1, r#"p\"ss"#);
 }
 
 #[test]

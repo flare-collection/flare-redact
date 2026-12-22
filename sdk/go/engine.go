@@ -403,6 +403,19 @@ func makeKeyMatcher(options Options) func(string) bool {
 	return isSensitiveKeyName
 }
 
+// secretOnly replaces only the secret of a match that carries context: the key
+// name, scheme and quotes stay, so {"api_key":"k"} stays JSON (SPEC section 7).
+func secretOnly(replace func(string, *Detector) string) func(string, *Detector) string {
+	return func(value string, detector *Detector) string {
+		if detector.keep != nil {
+			if prefix, suffix, ok := detector.keep(value); ok {
+				return prefix + replace(value[len(prefix):len(value)-len(suffix)], detector) + suffix
+			}
+		}
+		return replace(value, detector)
+	}
+}
+
 func makeReplacer(options Options) (func(string, *Detector) string, error) {
 	if options.MaskFunc != nil {
 		return options.MaskFunc, nil
@@ -425,24 +438,24 @@ func makeReplacer(options Options) (func(string, *Detector) string, error) {
 			return detector.mask(value)
 		}, nil
 	case ModeLabel:
-		return func(_ string, detector *Detector) string { return "[REDACTED:" + detector.ID + "]" }, nil
+		return secretOnly(func(_ string, detector *Detector) string { return "[REDACTED:" + detector.ID + "]" }), nil
 	case ModeHash:
 		if secret == "" {
 			return nil, ErrMissingSecret
 		}
-		return func(value string, detector *Detector) string {
+		return secretOnly(func(value string, detector *Detector) string {
 			return detector.ID + "_" + HMACFingerprint(secret, value, 16)
-		}, nil
+		}), nil
 	case ModePseudonym:
 		if secret == "" {
 			return nil, ErrMissingSecret
 		}
-		return func(value string, _ *Detector) string { return Pseudonymize(value, secret) }, nil
+		return secretOnly(func(value string, _ *Detector) string { return Pseudonymize(value, secret) }), nil
 	case ModeSurrogate:
 		if secret == "" {
 			return nil, ErrMissingSecret
 		}
-		return func(value string, detector *Detector) string { return Surrogate(value, detector.ID, secret) }, nil
+		return secretOnly(func(value string, detector *Detector) string { return Surrogate(value, detector.ID, secret) }), nil
 	}
 	return nil, fmt.Errorf("flareredact: unknown mode %q", mode)
 }

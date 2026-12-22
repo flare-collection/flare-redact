@@ -146,6 +146,18 @@ impl Policy {
         if let Some(mask) = &self.options.mask {
             return mask.clone();
         }
+        if self.options.mode != Mode::Mask {
+            // Only the secret of a match that carries context: the key name,
+            // scheme and quotes stay, so `{"api_key":"k"}` stays JSON (SPEC §7).
+            if let Some((prefix, suffix)) = detector.kept(value) {
+                let secret = &value[prefix.len()..value.len() - suffix.len()];
+                return format!("{prefix}{}{suffix}", self.replace_secret(secret, detector));
+            }
+        }
+        self.replace_secret(value, detector)
+    }
+
+    fn replace_secret(&self, value: &str, detector: &Detector) -> String {
         match self.options.mode {
             Mode::Mask => detector.mask.apply(value),
             Mode::Label => format!("[REDACTED:{}]", detector.id),

@@ -31,6 +31,31 @@ $0.21 with no gateway at all. Through 1.16.0 it cost $0.19.
 The trade-off: the provider can tell that two calls from one caller mention
 the same value, though not which value. Within one call that was already true.
 
+### Placeholders keep the key name, and JSON stays JSON (all engines)
+
+The `label`, `hash`, `pseudonym` and `surrogate` modes and vault placeholders
+replaced the whole match of four detectors whose match carries context, key
+name included:
+
+| Input | 1.15.2 | 1.16.0 |
+|---|---|---|
+| `DB_PASSWORD=hunter2` (label) | `DB_[REDACTED:generic_assignment]` | `DB_PASSWORD=[REDACTED:generic_assignment]` |
+| `{"api_key":"k"}` (vault) | `{"[FR_GENERIC_ASSIGNMENT_…]}`, broken JSON | `{"api_key":"[FR_GENERIC_ASSIGNMENT_…]"}` |
+| `postgres://admin:pw@db` (label) | `[REDACTED:url_credentials]db` | `postgres://admin:[REDACTED:url_credentials]@db` |
+
+For an agent this mattered: reading `.env` through the gateway, Claude Code saw
+`GITHUB_[FR_…]`, could not tell which variable held what, and refused to use the
+placeholder. Now it sees `GITHUB_TOKEN=[FR_…]`, writes the placeholder into a
+file, and the gateway puts the real token there.
+
+`generic_assignment`, `cookie_header`, `authorization_scheme` and
+`url_credentials` now mark their mask `"context": true` in the pack (SPEC
+section 7): the text the mask keeps around the secret stays, and only the secret
+is replaced or stored in the vault. Findings and the default `mask` mode are
+unchanged (identical on all 5,596 Gretel texts), so F1 is unchanged. A hash of
+such a value is now the hash of the secret alone. Six new conformance cases;
+JS, Python, Go, Rust, Java and .NET pass them all.
+
 ### Docs
 
 - README: running Claude Code or Codex through the gateway.

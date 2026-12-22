@@ -139,11 +139,17 @@ impl Vault {
 
     /// Replace every secret in `text` with a stable placeholder.
     pub fn redact_str(&mut self, text: &str) -> Result<String, Error> {
-        let plan: Vec<(usize, usize, String, String)> = self
+        // Only the secret becomes a placeholder; a key name, scheme or quotes
+        // around it stay, so `DB_PASSWORD=...` keeps its name (SPEC §11).
+        let plan: Vec<(usize, usize, String, String, String, String)> = self
             .policy
             .scan_hits(text)?
             .iter()
-            .map(|hit| (hit.start, hit.end, hit.value.clone(), hit.detector.id.clone()))
+            .map(|hit| {
+                let (prefix, suffix) = hit.detector.kept(&hit.value).unwrap_or(("", ""));
+                let secret = hit.value[prefix.len()..hit.value.len() - suffix.len()].to_string();
+                (hit.start, hit.end, prefix.to_string(), secret, suffix.to_string(), hit.detector.id.clone())
+            })
             .collect();
         if plan.is_empty() {
             return Ok(text.to_string());
@@ -153,13 +159,15 @@ impl Vault {
         let json_text = is_json_document(text);
         let mut out = String::with_capacity(text.len());
         let mut cursor = 0usize;
-        for (start, end, value, detector_id) in plan {
+        for (start, end, prefix, value, suffix, detector_id) in plan {
             out.push_str(&text[cursor..start]);
             let value = match json_text {
                 true => decode_json_string_content(&value).unwrap_or(value),
                 false => value,
             };
+            out.push_str(&prefix);
             out.push_str(&self.mint(&value, &detector_id)?);
+            out.push_str(&suffix);
             cursor = end;
         }
         out.push_str(&text[cursor..]);

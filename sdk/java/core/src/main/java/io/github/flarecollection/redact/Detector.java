@@ -29,6 +29,13 @@ public final class Detector {
     final List<Pattern> reject;
     final List<Predicate<String>> validators;
     final Function<String, String> mask;
+    /**
+     * For a match that carries context ({@code password=}, a scheme, quotes): the
+     * full-match pattern whose group 1 is the text before the secret and group 2
+     * the text after it, which every replacement but the mask keeps (SPEC section
+     * 7). {@code null} when the whole match is the secret.
+     */
+    final Pattern keep;
     final Pattern contextPositive;
     final Pattern contextNegative;
     final int contextWindow;
@@ -53,6 +60,7 @@ public final class Detector {
         this.reject = Collections.unmodifiableList(new ArrayList<>(b.reject));
         this.validators = Collections.unmodifiableList(new ArrayList<>(b.validators));
         this.mask = b.mask;
+        this.keep = b.keep;
         this.contextPositive = b.contextPositive;
         this.contextNegative = b.contextNegative;
         this.contextWindow = b.contextWindow;
@@ -78,11 +86,32 @@ public final class Detector {
         List<Pattern> reject = new ArrayList<>();
         List<Predicate<String>> validators = new ArrayList<>();
         Function<String, String> mask = value -> "***";
+        Pattern keep;
         Pattern contextPositive;
         Pattern contextNegative;
         int contextWindow = 80;
         TermsMatcher terms;
         BitSet first;
+    }
+
+    /**
+     * The text before and after the secret of a match that carries context, or
+     * {@code null} when the whole match is the secret (SPEC section 7).
+     */
+    String[] kept(String value) {
+        if (keep == null) {
+            return null;
+        }
+        java.util.regex.Matcher m = keep.matcher(value);
+        if (!m.matches() || m.groupCount() < 1) {
+            return null;
+        }
+        String prefix = m.group(1) == null ? "" : m.group(1);
+        String suffix = m.groupCount() >= 2 && m.group(2) != null ? m.group(2) : "";
+        if (prefix.length() + suffix.length() >= value.length() || !value.startsWith(prefix) || !value.endsWith(suffix)) {
+            return null;
+        }
+        return new String[] {prefix, suffix};
     }
 
     /** The detector reported for a value found under a sensitive field name. */

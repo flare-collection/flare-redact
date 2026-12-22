@@ -20,6 +20,13 @@ export interface Detector {
   priority?: number;
   /** Capture group containing the sensitive value when the full match includes context. */
   capture?: number;
+  /**
+   * For a match that carries context, such as `password=` or `Bearer `: the
+   * text before and after the secret, which every replacement but the mask
+   * keeps (the label, hash, pseudonym and surrogate modes, and vault
+   * placeholders). Undefined when the whole match is the secret.
+   */
+  keep?: (match: string) => readonly [prefix: string, suffix: string] | undefined;
   /** Starting confidence before contextual validation, from 0 to 1. */
   confidence?: number;
   /** Optional nearby evidence used to adjust confidence. */
@@ -54,6 +61,24 @@ export interface Detector {
    * them anchored (`/^…/`) for the prefix semantics FRS-1 specifies.
    */
   reject?: RegExp[];
+}
+
+/**
+ * `keep` for a detector whose mask is `$1***` or `$1***$2` over `re`: group 1
+ * is the context before the secret, group 2 the context after it. Undefined
+ * when the pattern does not split the match into context and a non-empty rest.
+ */
+export function contextKeeper(re: RegExp): (match: string) => readonly [string, string] | undefined {
+  return (match) => {
+    re.lastIndex = 0;
+    const m = re.exec(match);
+    if (!m) return undefined;
+    const prefix = m[1] ?? '';
+    const suffix = m[2] ?? '';
+    if (prefix.length + suffix.length >= match.length) return undefined;
+    if (!match.startsWith(prefix) || !match.endsWith(suffix)) return undefined;
+    return [prefix, suffix];
+  };
 }
 
 /** `[A-Za-z0-9_]`: the neighbours `\b` forbids, as a set for `boundary`. */
@@ -148,6 +173,13 @@ export const SENSITIVE_PATH_DETECTOR: Detector = {
   mask: () => '***',
   default: true,
 };
+
+// The masks of the detectors whose match carries context: group 1 (and 2) is
+// the key name, scheme or quotes that stay; the rest is the secret.
+const AUTH_SCHEME_MASK = /^([\s\S]*[ \t])[^ \t]+$/u;
+const URL_CREDENTIALS_MASK = /^([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa]))[\s\S]+(@|%40)$/;
+const COOKIE_MASK = /^((?:set-)?cookie["']?[ \t]*:[ \t]*["']?)[\s\S]*?(["']?)$/i;
+const ASSIGNMENT_MASK = /^([\s\S]*?[:=]\s*["']?)[\s\S]+?(["']?)$/u;
 
 /**
  * Every built-in detector except entity recognition, in priority order. The
@@ -307,7 +339,8 @@ export const CORE_DETECTORS: Detector[] = [
     // Bearer and Basic have their own detectors; these are the other schemes
     // APIs use for a static key (Django REST, Okta SSWS, Azure SharedKey, ...).
     pattern: /\b(?:proxy-)?authorization["']?[ \t]*[:=][ \t]*["']?(?:api[-_]?key|key|token|ssws|sharedkey|splunk|genie[-_]?key)[ \t]+[A-Za-z0-9._~+/:-]{6,}={0,2}/gi,
-    mask: (m) => m.replace(/^([\s\S]*[ \t])[^ \t]+$/u, '$1***'),
+    mask: (m) => m.replace(AUTH_SCHEME_MASK, '$1***'),
+    keep: contextKeeper(AUTH_SCHEME_MASK),
     default: true,
     risk: 'critical',
     confidence: 0.92,
@@ -320,7 +353,8 @@ export const CORE_DETECTORS: Detector[] = [
     // `postgres%3A%2F%2Fapp%3Apw%40db`. The encoded user part stops at `%3A`,
     // the password at `%40` or `%2F`, so the mask keeps the URL valid.
     pattern: /\b[a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:[^@\s/]+@|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa](?:[^%\s&#/@]|%(?:[0135-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|4[1-9A-Fa-f]))+%40)/g,
-    mask: (m) => m.replace(/^([a-zA-Z][a-zA-Z0-9_+.-]{0,63}(?::\/\/[^:@\s/]*:|%3[Aa]%2[Ff]%2[Ff](?:[^%\s&#/@:]|%(?:[015-9A-Fa-f][0-9A-Fa-f]|2[0-9A-Ea-e]|3[0-9B-Fb-f]|4[1-9A-Fa-f]))*%3[Aa]))[\s\S]+(@|%40)$/, '$1***$2'),
+    mask: (m) => m.replace(URL_CREDENTIALS_MASK, '$1***$2'),
+    keep: contextKeeper(URL_CREDENTIALS_MASK),
     prefilter: ['://', '%3a%2f%2f'],
     default: true,
   },
@@ -331,7 +365,8 @@ export const CORE_DETECTORS: Detector[] = [
     // The header to the end of its line, or its quoted value in JSON and dicts.
     // It must hold a name=value pair, so prose like "cookie: chocolate" is left.
     pattern: /\b(?:set-)?cookie["']?[ \t]*:[ \t]*(?:"[^"\r\n]*=[^"\r\n]*"|'[^'\r\n]*=[^'\r\n]*'|[^\r\n"']*=[^\r\n"']*)/gi,
-    mask: (m) => m.replace(/^((?:set-)?cookie["']?[ \t]*:[ \t]*["']?)[\s\S]*?(["']?)$/i, '$1***$2'),
+    mask: (m) => m.replace(COOKIE_MASK, '$1***$2'),
+    keep: contextKeeper(COOKIE_MASK),
     default: true,
     risk: 'critical',
     // Masked whole, so it must win over the assignments and tokens inside it
@@ -348,7 +383,8 @@ export const CORE_DETECTORS: Detector[] = [
     // a quoted passphrase is masked whole, spaces and all.
     // A literal null, boolean or undefined is no secret: `password: null`.
     reject: [/^[\s\S]*?[:=]\s*["']?(?:null|nil|none|true|false|undefined)["']?$/iu],
-    mask: (m) => m.replace(/^([\s\S]*?[:=]\s*["']?)[\s\S]+?(["']?)$/u, '$1***$2'),
+    mask: (m) => m.replace(ASSIGNMENT_MASK, '$1***$2'),
+    keep: contextKeeper(ASSIGNMENT_MASK),
     default: true,
     tags: ['secret'],
   },

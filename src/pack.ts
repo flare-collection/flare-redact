@@ -20,6 +20,7 @@
  */
 
 import {
+  contextKeeper,
   entropy,
   keepLast,
   keepPrefix,
@@ -245,6 +246,23 @@ function expandReplacement(template: string, match: RegExpExecArray): string {
   return out;
 }
 
+/**
+ * `keep` for a `replace` mask marked `context`: its replacement keeps group 1
+ * before the secret and group 2 after it, and nothing else of the match.
+ */
+function buildKeep(spec: PackDetector['mask'], where: string): NonNullable<Detector['keep']> {
+  if (spec.context !== true) throw new PackError(`${where}: mask.context must be true when set`);
+  if (spec.type !== 'replace' || (spec.replacement !== '$1***' && spec.replacement !== '$1***$2')) {
+    throw new PackError(`${where}: mask.context needs a replace mask whose replacement is $1*** or $1***$2`);
+  }
+  return contextKeeper(compile(String(spec.pattern), {
+    where: `${where} mask`,
+    portable: false,
+    anchor: 'full',
+    flags: String(spec.flags ?? ''),
+  }));
+}
+
 function buildMask(spec: PackDetector['mask'], where: string): (value: string) => string {
   switch (spec.type) {
     case 'fixed': {
@@ -415,6 +433,7 @@ function toDetector(spec: PackDetector): Detector {
         }
       : {}),
     mask: buildMask(spec.mask, where),
+    ...(spec.mask.context ? { keep: buildKeep(spec.mask, where) } : {}),
     default: spec.default,
     ...(spec.tags?.length ? { tags: spec.tags } : {}),
     risk: spec.risk,

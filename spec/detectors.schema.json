@@ -177,7 +177,11 @@
             "type": { "const": "replace" },
             "pattern": { "type": "string", "description": "Full-match pattern; groups are referenced as $1..$9 in replacement." },
             "replacement": { "type": "string" },
-            "flags": { "type": "string", "enum": ["", "i"] }
+            "flags": { "type": "string", "enum": ["", "i"] },
+            "context": {
+              "type": "boolean",
+              "description": "The text the replacement keeps ($1 before, $2 after) is context such as a key name, scheme, user name or quotes, not the secret. Requires a replacement of $1*** or $1***$2. Modes other than mask, and vault placeholders, then replace only the rest."
+            }
           },
           "required": ["type", "pattern", "replacement"],
           "additionalProperties": false
