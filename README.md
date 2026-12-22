@@ -203,7 +203,7 @@ Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.16.1
+    rev: v1.17.0
     hooks:
       - id: flare-redact
 ```
