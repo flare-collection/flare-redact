@@ -3305,6 +3305,29 @@
     ],
     "redact": "nic **:**:**:**:**:**"
   },
+  "normalise/invisible-format-characters": {
+    "findings": [
+      {
+        "column": 7,
+        "confidence": 0.92,
+        "detector": "github_token",
+        "end": 49,
+        "line": 1,
+        "risk": "critical",
+        "start": 6
+      },
+      {
+        "column": 56,
+        "confidence": 0.92,
+        "detector": "email",
+        "end": 72,
+        "line": 1,
+        "risk": "high",
+        "start": 55
+      }
+    ],
+    "redact": "token ghp_*** mail a***@***"
+  },
   "npm/token": {
     "findings": [
       {

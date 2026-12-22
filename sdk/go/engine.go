@@ -135,11 +135,12 @@ var riskWeight = map[string]float64{
 // refineStrength is how far the learned model may move a base confidence score.
 const refineStrength = 0.4
 
-// Invisible characters an attacker can splice through a secret to defeat a
-// naive matcher. Stripped before matching; see normalisedView.
-// Written as escapes: a literal U+FEFF is rejected by the Go compiler outside
-// the first byte of a file.
-const zeroWidthRunes = "\u200b\u200c\u200d\u2060\ufeff"
+// isInvisible reports the characters an attacker can splice through a secret
+// to defeat a naive matcher: General_Category Cf plus U+034F and U+180E.
+// Stripped before matching; see normalisedView.
+func isInvisible(r rune) bool {
+	return r == 0x034F || r == 0x180E || unicode.Is(unicode.Cf, r)
+}
 
 // Policy is one compiled set of options, reusable everywhere. Building it
 // resolves the detector list, the mask function and the key and allow tests
@@ -473,19 +474,19 @@ type hit struct {
 	weight     float64
 }
 
-// normalisedView strips zero-width characters, keeping a map from each byte of
+// normalisedView strips invisible characters, keeping a map from each byte of
 // the stripped text back to its byte offset in the original. Splicing U+200B
 // between the letters of a password defeats a naive matcher; matching on the
 // stripped text while replacing in the original defeats the splice.
 func normalisedView(text string) (string, []int) {
-	if !strings.ContainsAny(text, zeroWidthRunes) {
+	if strings.IndexFunc(text, isInvisible) < 0 {
 		return text, nil
 	}
 	var builder strings.Builder
 	builder.Grow(len(text))
 	source := make([]int, 0, len(text)+1)
 	for offset, r := range text {
-		if strings.ContainsRune(zeroWidthRunes, r) {
+		if isInvisible(r) {
 			continue
 		}
 		size := utf8.RuneLen(r)

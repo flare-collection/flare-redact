@@ -193,7 +193,17 @@ namespace FlareRedact
             }
         }
 
-        private static bool IsZeroWidth(char c) => c == '​' || c == '‌' || c == '‍' || c == '⁠' || c == '﻿';
+        /// <summary>
+        /// The length in UTF-16 units of the invisible character at <paramref name="i"/>
+        /// (General_Category Cf, U+034F, U+180E), or 0 (SPEC section 4 step 1).
+        /// </summary>
+        private static int InvisibleLength(string text, int i)
+        {
+            char c = text[i];
+            if (c == '\u034F' || c == '\u180E') return 1;
+            int length = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+            return System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i) == System.Globalization.UnicodeCategory.Format ? length : 0;
+        }
 
         /// <summary>
         /// The scan of SPEC §4 and §5. Invisible characters an attacker can splice through a
@@ -210,13 +220,18 @@ namespace FlareRedact
             int[]? source = null;
             for (int i = 0; i < text.Length; i++)
             {
-                if (!IsZeroWidth(text[i])) continue;
+                if (InvisibleLength(text, i) == 0) continue;
                 var stripped = new StringBuilder(text.Length);
                 var map = new int[text.Length];
                 int n = 0;
                 for (int j = 0; j < text.Length; j++)
                 {
-                    if (IsZeroWidth(text[j])) continue;
+                    int skip = InvisibleLength(text, j);
+                    if (skip > 0)
+                    {
+                        j += skip - 1;
+                        continue;
+                    }
                     stripped.Append(text[j]);
                     map[n++] = j;
                 }

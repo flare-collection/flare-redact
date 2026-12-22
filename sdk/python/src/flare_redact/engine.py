@@ -47,7 +47,14 @@ MODES = ("mask", "label", "hash", "pseudonym", "surrogate")
 
 #: Invisible characters an attacker can sprinkle through a secret to defeat a
 #: naive matcher. Stripped before matching; see :func:`_normalized_view`.
-_ZERO_WIDTH_SET = frozenset("​‌‍⁠﻿")
+# Invisible characters stripped before matching (SPEC 4 step 1): General_Category
+# Cf (Unicode 15.1) plus U+034F and U+180E.
+_INVISIBLE = re.compile(
+    "[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E"
+    "\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB"
+    "\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3"
+    "\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]"
+)
 
 _RISK_WEIGHT = {"critical": 1e9, "high": 1e6, "medium": 1e3, "low": 1.0}
 
@@ -339,19 +346,19 @@ class Hit:
 
 
 def _normalized_view(text: str) -> Tuple[str, Optional[List[int]]]:
-    """Strip zero-width characters, keeping a map back to the original offsets.
+    """Strip invisible characters, keeping a map back to the original offsets.
 
     Splicing U+200B between the letters of ``password`` defeats a naive matcher.
     Matching therefore happens on the stripped text, while every reported offset
     and every replacement refers to the original — so the invisible characters
     are removed along with the secret, not left behind as a fingerprint.
     """
-    if not _ZERO_WIDTH_SET.intersection(text):
+    if _INVISIBLE.search(text) is None:
         return text, None
     kept: List[str] = []
     index_map: List[int] = []
     for index, ch in enumerate(text):
-        if ch in _ZERO_WIDTH_SET:
+        if _INVISIBLE.match(ch):
             continue
         kept.append(ch)
         index_map.append(index)

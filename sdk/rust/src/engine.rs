@@ -30,7 +30,17 @@ const REFINE_STRENGTH: f64 = 0.4;
 
 /// Invisible characters an attacker can splice through a secret to defeat a
 /// naive matcher. Stripped before matching; see [`normalised_view`].
-const ZERO_WIDTH: [char; 5] = ['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'];
+/// Invisible characters stripped before matching (SPEC §4 step 1): General_Category
+/// Cf plus U+034F and U+180E.
+fn invisible() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"[\p{Cf}\x{034F}\x{180E}]").expect("invisible class"))
+}
+
+fn is_invisible(ch: char) -> bool {
+    let mut buf = [0u8; 4];
+    invisible().is_match(ch.encode_utf8(&mut buf))
+}
 
 pub(crate) struct Hit<'a> {
     pub(crate) detector: &'a Detector,
@@ -394,13 +404,13 @@ fn boundary_ok(detector: &Detector, subject: &str, start: usize, end: usize, aft
 /// Strip zero-width characters, keeping a map from each byte of the stripped
 /// text back to its byte offset in the original.
 fn normalised_view(text: &str) -> (std::borrow::Cow<'_, str>, Option<Vec<usize>>) {
-    if !text.chars().any(|ch| ZERO_WIDTH.contains(&ch)) {
+    if !invisible().is_match(text) {
         return (std::borrow::Cow::Borrowed(text), None);
     }
     let mut stripped = String::with_capacity(text.len());
     let mut source = Vec::with_capacity(text.len() + 1);
     for (offset, ch) in text.char_indices() {
-        if ZERO_WIDTH.contains(&ch) {
+        if is_invisible(ch) {
             continue;
         }
         stripped.push(ch);

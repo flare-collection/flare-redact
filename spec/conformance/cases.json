@@ -299,6 +299,7 @@
     { "name": "vault/keeps-context-json-escaped", "input": "{\"body\":\"{\\\"password\\\":\\\"hunter2hunter2\\\",\\\"api_key\\\":\\\"abc123def456\\\"}\"}", "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] },
     { "name": "email/long-runs-stay-linear", "input": "a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a@ and first.middle.last@example.com" },
     { "name": "boundary/escape-letter-is-not-part-of-a-match", "input": "{\"msg\":\"Contacts:\\nada.lovelace@example.com\\tbob@example.org\\\\nada@example.com\"}", "options": { "mode": "label" } },
-    { "name": "vault/escape-letter-is-not-stored", "input": "{\"msg\":\"Contacts:\\nada.lovelace@example.com\\tbob@example.org\"}", "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] }
+    { "name": "vault/escape-letter-is-not-stored", "input": "{\"msg\":\"Contacts:\\nada.lovelace@example.com\\tbob@example.org\"}", "vault": { "placeholderStyle": "readable" }, "checks": ["vault"] },
+    { "name": "normalise/invisible-format-characters", "input": "token ghp_R4nd0mF4k3\u00adT0k3nF0rT3st1\u200eng\u2061Only0123456 mail ada\u034f@exa\u202cmple.com" }
   ]
 }

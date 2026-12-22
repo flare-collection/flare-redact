@@ -260,8 +260,12 @@ span. See [§6](#6-confidence).
 
 For a subject string *S* and a resolved, ordered detector list *D*:
 
-1. **Zero-width normalisation.** If *S* contains any of `U+200B U+200C U+200D
-   U+2060 U+FEFF`, build *S′* with those removed plus an index map back to *S*.
+1. **Invisible-character normalisation.** If *S* contains any character of
+   General_Category Cf (zero-width spaces and joiners, the soft hyphen, bidi
+   marks and isolates, invisible operators, tag characters), or U+034F or
+   U+180E, build *S′* with those removed, whole code points, plus an index map
+   back to *S*. Engines use their own Unicode version, so a character added to Cf
+   recently may be stripped by one and not another.
    Otherwise *S′* = *S*. All matching happens on *S′*; every offset reported is
    translated back to *S*, and the reported value is the slice of *S* — so
    `p a s​s w o r d` is caught and the original characters are what get
@@ -512,7 +516,7 @@ pseudonyms for astral-plane input should mask those detectors instead.
   the sensitive position: engines that preserve shared references keep one
   copy for each.
 - **`allow`** — exact values (or a host regular expression) that are never
-  redacted. Tested against the raw slice *and* against the zero-width-normalised
+  redacted. Tested against the raw slice *and* against the invisible-character-normalised
   slice, so `​`-padded look-alikes cannot slip past an allowlist entry.
 - **`terms`**: host-supplied literals, reported as detector `custom_term` and
   prepended to the detector list, so they take part in overlap resolution like any
