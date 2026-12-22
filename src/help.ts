@@ -350,6 +350,7 @@ Adapters live behind subpath imports, so you pay for what you import:
 
   flare-redact/pino        flare-redact/winston      log transports
   flare-redact/sentry      events, breadcrumbs, spans and logs sent to Sentry
+  flare-redact/otel        OpenTelemetry spans and log records before export
   flare-redact/register    node --import flare-redact/register: console.*
                            redacted with no code change (FLARE_REDACT_PRESET)
   flare-redact/http        flare-redact/fetch        HTTP layers
