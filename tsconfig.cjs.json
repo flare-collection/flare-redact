@@ -22,6 +22,7 @@
     "src/pino.ts",
     "src/winston.ts",
     "src/sentry.ts",
+    "src/otel.ts",
     "src/http.ts",
     "src/csv.ts",
     "src/recording.ts",

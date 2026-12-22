@@ -133,6 +133,16 @@
         "default": "./dist/cjs/sentry.js"
       }
     },
+    "./otel": {
+      "import": {
+        "types": "./dist/otel.d.ts",
+        "default": "./dist/otel.js"
+      },
+      "require": {
+        "types": "./dist/cjs/otel.d.ts",
+        "default": "./dist/cjs/otel.js"
+      }
+    },
     "./http": {
       "import": {
         "types": "./dist/http.d.ts",
@@ -366,6 +376,8 @@
     "prompt-injection",
     "nemo-guardrails",
     "sentry",
+    "opentelemetry",
+    "otel",
     "pre-commit",
     "git-hooks"
   ],
