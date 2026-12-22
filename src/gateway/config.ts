@@ -26,7 +26,12 @@ export interface RequestRedactionConfig {
   paths?: string[];
   /** Set false to forward request bodies untouched (response restore still works). */
   enabled: boolean;
-  /** Also redact `application/x-www-form-urlencoded` values and plain text. */
+  /**
+   * Also redact `application/x-www-form-urlencoded` values and plain text.
+   * A body that is a JSON object or array is redacted as JSON whatever its
+   * Content-Type says, and the text parts of a `multipart/*` body are always
+   * redacted, so neither depends on this.
+   */
   nonJson: boolean;
 }
 
