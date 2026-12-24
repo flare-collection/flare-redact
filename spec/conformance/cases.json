@@ -258,6 +258,7 @@
 
     { "name": "crypto/eth-address", "input": "wallet 0x52908400098527886E0F7030069857D2E4169EE7", "options": { "enable": ["crypto"] } },
     { "name": "crypto/btc-address", "input": "send to 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "options": { "enable": ["crypto"] } },
+    { "name": "crypto/nano-address", "input": "pay nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3 now", "options": { "enable": ["crypto"] } },
 
     { "name": "contextual/person-name", "input": "full name: Grace Hopper", "options": { "enable": ["contextual"] } },
     { "name": "contextual/person-name-is", "input": "customer name is Ada Lovelace", "options": { "enable": ["contextual"] } },

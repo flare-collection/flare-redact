@@ -767,6 +767,15 @@ export const EXTRA_DETECTORS: Detector[] = [
     tags: ['crypto'],
   },
   {
+    id: 'nano_address',
+    label: 'Nano (XNO) address',
+    why: 'A wallet address — can identify a person and their holdings.',
+    pattern: /\b(?:nano|xrb)_[13][13-9a-km-uw-z]{59}\b/g,
+    mask: pre(6),
+    default: false,
+    tags: ['crypto'],
+  },
+  {
     id: 'seed_phrase',
     label: 'Crypto seed phrase',
     why: 'A BIP39 mnemonic recovers an entire wallet — the highest-value secret there is.',

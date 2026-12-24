@@ -114,7 +114,7 @@
     <h3>Secrets also end up inside strings</h3>
     <p>This is the usual case in real logs: an exception message with a connection string, a URL with a token in its query, a user's email inside <code>msg</code>, an LLM prompt. You need a library that reads values.</p>
     <ul>
-      <li><strong>Flare Redact</strong> has 156 detectors for API keys, tokens and PII, keeps look-alikes such as <code>max_tokens</code> readable, finds <code>password=</code> in 24 languages, and works with pino, Winston, console, Sentry, fetch, streams and the OpenAI and Anthropic SDKs. Zero dependencies, and the same rules run in Python, Go, Rust, Java and .NET. It costs about 18 µs a record here, or roughly 55,000 log lines a second on one core.</li>
+      <li><strong>Flare Redact</strong> has 157 detectors for API keys, tokens and PII, keeps look-alikes such as <code>max_tokens</code> readable, finds <code>password=</code> in 24 languages, and works with pino, Winston, console, Sentry, fetch, streams and the OpenAI and Anthropic SDKs. Zero dependencies, and the same rules run in Python, Go, Rust, Java and .NET. It costs about 18 µs a record here, or roughly 55,000 log lines a second on one core.</li>
       <li><strong>veilit</strong> also reads values, and caught 8 of 9 at 19 µs.</li>
     </ul>
     <h3>You redact prose, not logs</h3>
