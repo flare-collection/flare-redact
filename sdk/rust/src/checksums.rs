@@ -628,7 +628,7 @@ pub fn be_national_number(value: &str) -> bool {
 /// Portugal NIF of a person (first digit 1-3, or 45) — weighted mod-11 check digit.
 pub fn pt_nif(value: &str) -> bool {
     let d = digits_of(value);
-    if d.len() != 9 || !(matches!(d.as_bytes()[0], b'1' | b'2' | b'3') || d.starts_with("45")) {
+    if d.len() != 9 || !(matches!(d.as_bytes()[0], b'1'..=b'3') || d.starts_with("45")) {
         return false;
     }
     let mut sum = 0u32;
