@@ -29,7 +29,7 @@ test('it suggests a step for each library it recognises', () => {
 });
 
 test('every import it prints exists in the package', async () => {
-  const plan = planInit({ dependencies: { openai: '1', '@anthropic-ai/sdk': '1', ai: '1', '@sentry/node': '1', pino: '1', winston: '1', express: '1' } });
+  const plan = planInit({ dependencies: { openai: '1', '@anthropic-ai/sdk': '1', ai: '1', langchain: '1', '@sentry/node': '1', pino: '1', winston: '1', express: '1' } });
   const text = renderInit(plan, 'package.json') + planInit(undefined).steps[0].code;
   const imports = [...text.matchAll(/import \{ (\w+) \} from '(flare-redact(?:\/[a-z-]+)?)'/g)];
   assert.ok(imports.length >= 8);
@@ -49,6 +49,15 @@ test('the Vercel AI SDK gets the middleware step', () => {
   assert.match(step.code, /import \{ flareRedactMiddleware \} from 'flare-redact\/ai-sdk';/);
   assert.match(step.code, /middleware: flareRedactMiddleware\(\{ preset: 'llm' \}\)/);
   assert.deepEqual(planInit({ dependencies: { '@ai-sdk/openai': '^3.0.0' } }).found, [], 'a provider package alone is not the SDK');
+});
+
+test('LangChain 1 gets the agent middleware step', () => {
+  const [step] = planInit({ dependencies: { langchain: '^1.6.0', '@langchain/openai': '^1.0.0' } }).steps;
+  assert.equal(step.found, 'langchain');
+  assert.match(step.code, /import \{ flareRedactMiddleware \} from 'flare-redact\/langchain';/);
+  assert.match(step.code, /middleware: \[flareRedactMiddleware\(\{ preset: 'llm' \}\)\]/);
+  assert.deepEqual(planInit({ dependencies: { langchain: 'latest' } }).found, ['langchain']);
+  assert.deepEqual(planInit({ dependencies: { langchain: '^0.3.30' } }).found, [], 'createAgent is new in 1.0');
 });
 
 test('any Sentry SDK gets the Sentry step, importing that SDK', () => {

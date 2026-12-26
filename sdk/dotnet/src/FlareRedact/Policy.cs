@@ -465,6 +465,7 @@ namespace FlareRedact
             private readonly Func<string, string> _onString;
             private readonly Func<string, bool>? _isSensitiveKey;
             private readonly Func<string, string?>? _onSensitive;
+            private readonly Func<string, string, bool>? _leaves;
             private readonly Dictionary<object, object> _seen = new Dictionary<object, object>(ReferenceComparer.Instance);
             private readonly Dictionary<object, object> _seenHot = new Dictionary<object, object>(ReferenceComparer.Instance);
 
@@ -473,12 +474,16 @@ namespace FlareRedact
             /// <param name="onSensitive">
             /// What the text of a value under a sensitive key becomes, or null when the allowlist keeps it.
             /// </param>
+            /// <param name="leaves">
+            /// Whether the string directly under a dictionary key stays as it is, or null when none does.
+            /// </param>
             internal Walker(Func<string, string> onString, Func<string, bool>? isSensitiveKey = null,
-                Func<string, string?>? onSensitive = null)
+                Func<string, string?>? onSensitive = null, Func<string, string, bool>? leaves = null)
             {
                 _onString = onString;
                 _isSensitiveKey = isSensitiveKey;
                 _onSensitive = onSensitive;
+                _leaves = leaves;
             }
 
             internal object? Walk(object? value, int depth) => Walk(value, depth, false);
@@ -570,6 +575,11 @@ namespace FlareRedact
                 seen[map] = output;
                 foreach (DictionaryEntry entry in map)
                 {
+                    if (_leaves != null && entry.Key is string name && entry.Value is string text && _leaves(name, text))
+                    {
+                        output[name] = text;
+                        continue;
+                    }
                     bool sensitive = hot || entry.Key is string key && _isSensitiveKey != null && _isSensitiveKey(key);
                     output[entry.Key] = Walk(entry.Value, depth + 1, sensitive);
                 }

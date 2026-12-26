@@ -13,15 +13,19 @@ the conversation involves.
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import hmac
+import itertools
 import json as _json
 import re
 import secrets
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+import threading
+import unicodedata
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Pattern, Sequence, Set, Tuple, Union
 
 from .engine import (
-    Options, SensitiveRule, allow_matcher, key_matcher, map_graph, resolve_detectors, scan_string,
+    Hit, Options, SensitiveRule, allow_matcher, key_matcher, map_graph, resolve_detectors, scan_string,
 )
 
 __all__ = [
@@ -123,6 +127,321 @@ def _decode_json_string_content(text: str) -> Optional[str]:
             continue
         out.append(chr(unit))
     return "".join(out)
+
+
+def _is_word(char: str) -> bool:
+    """An ASCII letter, a digit or ``_``.
+
+    Other letters do not count: Chinese, Japanese, Korean and Thai text puts a
+    value right next to its own words.
+    """
+    return char == "_" or (char.isascii() and char.isalnum())
+
+
+def _is_searchable(original: str) -> bool:
+    """Whether a stored original is looked for in other text (FRS-1 §11).
+
+    Short values, and short plain words such as ``secret``, turn up in ordinary
+    text; the upper limit bounds the work a hostile value can cause.
+    """
+    if not 6 <= len(original) <= 8192:
+        return False
+    return len(original) >= 8 or not all(unicodedata.category(char)[0] in "LM" for char in original)
+
+
+def _starts_escape(text: str, at: int) -> bool:
+    """Whether a backslash at ``at`` starts an escape: an even number of backslashes stand before it."""
+    if text[at] != "\\":
+        return False
+    first = at
+    while first > 0 and text[first - 1] == "\\":
+        first -= 1
+    return (at - first) % 2 == 0
+
+
+def _after_escape(text: str, at: int) -> bool:
+    """Whether the text before ``at`` ends in a JSON escape such as ``\\n`` or ``\\u0020``."""
+    if at > 1 and text[at - 1] in "bfnrt" and _starts_escape(text, at - 2):
+        return True
+    return at > 5 and text[at - 5] == "u" and _hex4(text, at - 4) >= 0 and _starts_escape(text, at - 6)
+
+
+_HEAD = 6
+_QUOTES = re.compile(r'\\.|"', re.S)
+
+
+def _common_start(a: str, b: str) -> int:
+    """How many characters two strings have in common at the start."""
+    low, high = 0, min(len(a), len(b))
+    while low < high:
+        middle = (low + high + 1) // 2
+        if a[low:middle] == b[low:middle]:
+            low = middle
+        else:
+            high = middle - 1
+    return low
+
+
+class _Known:
+    """A string to look for: a stored original, or a placeholder, which stays as it is."""
+
+    __slots__ = ("text", "size", "placeholder", "word_start", "word_end", "depth", "prefix", "jump", "open", "token")
+
+    def __init__(self, text: str, placeholder: Optional[str], word_start: bool = False, word_end: bool = False) -> None:
+        self.text = text
+        self.size = len(text)
+        self.placeholder = placeholder  # None for a placeholder itself
+        self.word_start = word_start
+        self.word_end = word_end
+        # How many strings lead up to this one through ``prefix``, itself included.
+        self.depth = 1
+        # The longest other string that this one starts with.
+        self.prefix: Optional[_Known] = None
+        # A string further up the same line, so a search along it takes logarithmic time.
+        self.jump: Optional[_Known] = None
+        # The longest one up the line that does not end inside a word of this one.
+        self.open: Optional[_Known] = None
+        # The longest one up the line that is a placeholder.
+        self.token: Optional[_Known] = None
+
+    def link(self, prefix: "Optional[_Known]") -> None:
+        """Set what follows from ``prefix``. The links of the prefix itself must be set already."""
+        self.prefix = prefix
+        if prefix is None:
+            self.depth = 1
+            self.jump = self.open = self.token = None
+            return
+        far = prefix.jump
+        near = far.depth if far is not None else 0
+        beyond = far.jump if far is not None else None
+        self.depth = prefix.depth + 1
+        self.jump = beyond if prefix.depth - near == near - (beyond.depth if beyond is not None else 0) else prefix
+        if prefix.placeholder is None:
+            self.open = self.token = prefix
+            return
+        self.token = prefix.token
+        self.open = prefix.open if prefix.word_end and _is_word(self.text[prefix.size]) else prefix
+
+
+class _KnownValues:
+    """Finds stored originals in text and replaces them with their placeholders.
+
+    Placeholders already in the text are stepped over whole, so text inside one
+    is never rewritten. With ``in_json``, for text that is a JSON document,
+    originals are looked for as they are written there.
+
+    Strings with the same first characters are kept in one sorted list. At a
+    position, every string that matches there is the last one that does not sort
+    after the rest of the text, or up its line of prefixes, so the cost hardly
+    grows with the number of stored values, whatever they look like. A new value
+    is added without a rebuild.
+    """
+
+    __slots__ = (
+        "_in_json", "_groups", "_known", "_longest", "_first", "_starts", "_short", "_size", "_originals",
+        "_run_start", "_run_end", "_quotes_to", "_quoted",
+    )
+
+    def __init__(self, in_json: bool) -> None:
+        self._in_json = in_json
+        self._groups: Dict[str, List[str]] = {}
+        self._known: Dict[str, _Known] = {}
+        self._longest = 0
+        self._first: Set[str] = set()
+        self._starts: Optional[Pattern[str]] = None
+        self._short: List[int] = []  # lengths under _HEAD that placeholders have; originals are longer
+        self._size = 0
+        self._originals = 0
+        # The last run of backslashes seen, so a long one is not counted again at every position.
+        self._run_start = self._run_end = -1
+        # How far the quotes of a JSON document were counted, and whether a string is open there.
+        self._quotes_to = 0
+        self._quoted = False
+
+    def update(self, entries: Dict[str, str]) -> "_KnownValues":
+        """Take in the entries stored since the last call."""
+        if self._size == len(entries):
+            return self
+        added: List[_Known] = []
+        for placeholder, original in itertools.islice(entries.items(), self._size, None):
+            if placeholder:
+                added.append(_Known(placeholder, None))
+            if _is_searchable(original):
+                self._originals += 1
+                text = _json_escape(original) if self._in_json else original
+                added.append(_Known(text, placeholder, _is_word(original[0]), _is_word(original[-1])))
+        self._size = len(entries)
+        added.sort(key=lambda known: known.text)
+        for head, group in itertools.groupby(added, key=lambda known: known.text[:_HEAD]):
+            self._add(self._groups.setdefault(head, []), group)
+        return self
+
+    def _add(self, keys: List[str], added: Iterable[_Known]) -> None:
+        """File sorted strings that share a head, then link them and the longer keys that start with one of them."""
+        fresh: List[int] = []
+        for known in added:
+            text = known.text
+            at = bisect.bisect_right(keys, text)
+            same = self._known.get(text)
+            if same is None:
+                self._known[text] = known
+                keys.insert(at, text)
+                fresh.append(at)
+            elif known.placeholder is None and same.placeholder is not None:
+                # An original that reads like a placeholder: the placeholder stays.
+                same.placeholder = None
+                if not fresh or fresh[-1] != at - 1:
+                    fresh.append(at - 1)
+            self._longest = max(self._longest, len(text))
+            if text[0] not in self._first:
+                self._first.add(text[0])
+                self._starts = None
+            if len(text) < _HEAD and len(text) not in self._short:
+                self._short.append(len(text))
+                self._short.sort(reverse=True)
+
+        done = 0
+        for nth, start in enumerate(fresh):
+            if start < done:
+                continue
+            # The new keys that the current one starts with, each with the end of its range.
+            around: List[Tuple[_Known, int]] = []
+            done = self._end_of_start(keys, start)
+            for at in range(start, done):
+                known = self._known[keys[at]]
+                while around and around[-1][1] <= at:
+                    around.pop()
+                if nth < len(fresh) and fresh[nth] == at:
+                    nth += 1
+                    known.link(self._longest_start(keys, at, known.text))
+                    around.append((known, self._end_of_start(keys, at)))
+                    continue
+                nearest = around[-1][0]
+                known.link(known.prefix if known.prefix is not None and known.prefix.size > nearest.size else nearest)
+
+    @staticmethod
+    def _end_of_start(keys: List[str], at: int) -> int:
+        """Where the keys that start with the one at ``at`` end: they stand right after it."""
+        text = keys[at]
+        low, high = at + 1, len(keys)
+        while low < high:
+            middle = (low + high) // 2
+            if keys[middle].startswith(text):
+                low = middle + 1
+            else:
+                high = middle
+        return low
+
+    def _longest_start(self, keys: List[str], count: int, text: str) -> Optional[_Known]:
+        """The longest key that ``text`` starts with, when ``count`` keys do not sort after it."""
+        if not count:
+            return None
+        last = keys[count - 1]
+        known: Optional[_Known] = self._known[last]
+        if known is None or text.startswith(last):
+            return known
+        if known.prefix is None:
+            return None
+        common = _common_start(last, text)
+        while known is not None and known.size > common:
+            known = known.jump if known.jump is not None and known.jump.size > common else known.prefix
+        return known
+
+    def _in_escape(self, text: str, at: int) -> bool:
+        """Whether the character at ``at`` comes right after a backslash that starts an escape."""
+        start = at
+        while start > 0 and text[start - 1] == "\\":
+            start -= 1
+            if start == self._run_end:
+                start = self._run_start
+                break
+        if start == at:
+            return False
+        self._run_start, self._run_end = start, at - 1
+        return (at - start) % 2 == 1
+
+    def _in_string(self, text: str, at: int) -> bool:
+        """Whether the character at ``at`` is inside a string of the JSON document. Asked from left to right."""
+        while self._quotes_to < at:
+            quote = _QUOTES.search(text, self._quotes_to)
+            if quote is None or quote.start() >= at:
+                self._quotes_to = at
+                break
+            self._quotes_to = quote.end()
+            if quote.group() == '"':
+                self._quoted = not self._quoted
+        return self._quoted
+
+    def _at(self, text: str, at: int) -> Optional[_Known]:
+        """The longest known string that stands at ``at``.
+
+        An original must not be cut out of a longer word or number, nor start
+        inside an escape, nor stand outside the strings of a JSON document, where
+        only a number could be. All originals that match at one position begin
+        with the same character, so when one cannot start there, none can.
+        """
+        for size in (_HEAD, *self._short):
+            keys = self._groups.get(text[at : at + size])
+            if keys is None:
+                continue
+            rest = text[at : at + self._longest]
+            known = self._longest_start(keys, bisect.bisect_right(keys, rest), rest)
+            if known is not None and known.placeholder is not None:
+                stop = at + known.size
+                if (self._in_json and (self._in_escape(text, at) or not self._in_string(text, at))) or (
+                    known.word_start and at and _is_word(text[at - 1]) and not _after_escape(text, at)
+                ):
+                    known = known.token
+                elif known.word_end and stop < len(text) and _is_word(text[stop]):
+                    known = known.open
+            if known is not None:
+                return known
+        return None
+
+    def hide(self, text: str) -> str:
+        if not self._originals:
+            return text
+        starts = self._starts
+        if starts is None:
+            starts = self._starts = re.compile("[" + "".join(map(re.escape, sorted(self._first))) + "]")
+        self._run_start = self._run_end = -1
+        self._quotes_to = 0
+        self._quoted = False
+        out: List[str] = []
+        cursor = 0
+        match = starts.search(text)
+        while match is not None:
+            at = match.start()
+            known = self._at(text, at)
+            if known is not None and known.placeholder is not None:
+                out.append(text[cursor:at] + known.placeholder)
+                cursor = at + known.size
+            match = starts.search(text, at + 1 if known is None else at + known.size)
+        return "".join(out) + text[cursor:] if out else text
+
+
+class _Lock:
+    """A lock that a copied or pickled vault can carry: the copy gets its own."""
+
+    __slots__ = ("_lock",)
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+
+    def __enter__(self) -> None:
+        self._lock.acquire()
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._lock.release()
+
+    def __reduce__(self) -> Tuple[Any, ...]:
+        return _Lock, ()
+
+
+#: Members in which the APIs of model providers read a fixed word. A password
+#: that is such a word (``assistant``, ``required``) must not replace it, or the
+#: provider rejects the request (FRS-1 §11).
+_FIXED_WORDS = frozenset({"role", "type", "status", "tool_choice", "truncation"})
 
 
 def _reject_constant(name: str) -> Any:
@@ -243,12 +562,17 @@ class Vault:
 
     The same value always maps to the same placeholder within one vault, so
     references survive a round trip: "email the address in message 1" still works
-    after redaction.
+    after redaction. A value the vault holds is also hidden where no detector would
+    recognise it: after ``password: hunter2xyz``, a later ``I set it to hunter2xyz``
+    is covered as well. That takes an exact match of 8 characters or more, or of 6
+    or 7 that are not all letters. Numbers and member names stay as they are.
+
+    Threads may share a vault: calls that redact run one after the other.
     """
 
     __slots__ = (
         "options", "_detectors", "_allow", "_match_key", "_format", "_key",
-        "_by_value", "_by_placeholder", "_counts",
+        "_by_value", "_by_placeholder", "_counts", "_known", "_lengths", "_ends", "_lock",
     )
 
     def __init__(
@@ -282,10 +606,52 @@ class Vault:
         self._by_value: Dict[str, str] = {}
         self._by_placeholder: Dict[str, str] = {}
         self._counts: Dict[str, int] = {}
+        # The stored values, ready to be found in text: as they are, and as JSON writes them.
+        self._known = (_KnownValues(False), _KnownValues(True))
+        # How long the placeholders are, by the character they start with, and the
+        # characters they end with: enough to skip nearly every other text.
+        self._lengths: Dict[str, Set[int]] = {}
+        self._ends: Set[str] = set()
+        self._lock = _Lock()
 
     # -- minting ------------------------------------------------------------ #
 
-    def _mint(self, value: str, detector_id: str) -> str:
+    def _placeholder_at(self, text: str, at: int) -> int:
+        """The length of the longest placeholder that stands at ``at``, or 0."""
+        return max(
+            (
+                length for length in self._lengths.get(text[at], ())
+                if text[at + length - 1 : at + length] in self._ends and text[at : at + length] in self._by_placeholder
+            ),
+            default=0,
+        )
+
+    def _mint(self, captured: str, detector_id: str) -> str:
+        """The placeholder for a captured value.
+
+        Text that went through this vault before can hold its placeholders. One
+        inside a new original would come back from a restore as it is, so they
+        stay in the text and only the pieces around them are stored, once all
+        are found: a piece may get a placeholder that the rest of the value reads like.
+        """
+        if not any(start in captured for start in self._lengths):
+            return self._store(captured, detector_id)
+        parts: List[str] = []
+        start = at = 0
+        while at < len(captured):
+            length = self._placeholder_at(captured, at)
+            if not length:
+                at += 1
+                continue
+            parts += captured[start:at], captured[at : at + length]
+            start = at = at + length
+        if not start:
+            return self._store(captured, detector_id)
+        parts.append(captured[start:])
+        # Pieces and placeholders take turns.
+        return "".join(self._store(part, detector_id) if part and i % 2 == 0 else part for i, part in enumerate(parts))
+
+    def _store(self, value: str, detector_id: str) -> str:
         existing = self._by_value.get(value)
         if existing is not None:
             return existing
@@ -300,10 +666,16 @@ class Vault:
             raise ValueError(f"Placeholder generator produced a duplicate token for {detector_id}.")
         self._by_value[value] = placeholder
         self._by_placeholder[placeholder] = value
+        if placeholder:
+            self._lengths.setdefault(placeholder[0], set()).add(len(placeholder))
+            self._ends.add(placeholder[-1])
         return placeholder
 
+    def _scan(self, text: str) -> List[Hit]:
+        return scan_string(text, self._detectors, self._allow, self.options)
+
     def _redact_str(self, text: str) -> str:
-        hits = scan_string(text, self._detectors, self._allow, self.options)
+        hits = self._scan(text)
         if not hits:
             return text
         # A value captured from JSON text is stored decoded, so restoring it into
@@ -335,7 +707,29 @@ class Vault:
         def replace(text: str) -> Optional[str]:
             return None if self._allow(text) else self._mint(text, "sensitive_key")
 
-        return map_graph(value, self._redact_str, SensitiveRule(self._match_key, replace))
+        with self._lock:
+            return self._hide_known(map_graph(value, self._redact_str, SensitiveRule(self._match_key, replace)))
+
+    def _hide_known(self, value: Any) -> Any:
+        """Replace the values the vault already holds, looking for nothing new.
+
+        Code that redacts one request in several calls runs this over the result,
+        so a value found in a later part is hidden in the earlier ones too.
+        """
+        if not self._by_placeholder:
+            return value
+        plain, in_json = self._known
+
+        def hide(text: str) -> str:
+            return (in_json if is_json_document(text) else plain).update(self._by_placeholder).hide(text)
+
+        rule = SensitiveRule(
+            matches=lambda _key: False,
+            replace=lambda _text: None,
+            leaves=lambda key, text: key in _FIXED_WORDS and text in self._by_value,
+        )
+        with self._lock:
+            return map_graph(value, hide, rule)
 
     def restore(self, value: Any) -> Any:
         """Put the originals back into any text or structure.

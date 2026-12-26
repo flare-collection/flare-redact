@@ -26,7 +26,7 @@ namespace FlareRedact
             _replace = replace;
         }
 
-        private static int CodePointCount(string text)
+        internal static int CodePointCount(string text)
         {
             int count = 0;
             for (int i = 0; i < text.Length; i++)
@@ -71,7 +71,21 @@ namespace FlareRedact
         /// <summary>The boundary class of SPEC §9: letters, combining marks, numbers and <c>_</c>.</summary>
         internal static bool IsWord(int code)
         {
-            if (code == '_') return true;
+            if (code == '_' || IsLetterOrMark(code)) return true;
+            switch (PatternTranslator.Category(code))
+            {
+                case UnicodeCategory.DecimalDigitNumber:
+                case UnicodeCategory.LetterNumber:
+                case UnicodeCategory.OtherNumber:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>General categories L and M.</summary>
+        internal static bool IsLetterOrMark(int code)
+        {
             switch (PatternTranslator.Category(code))
             {
                 case UnicodeCategory.UppercaseLetter:
@@ -82,9 +96,6 @@ namespace FlareRedact
                 case UnicodeCategory.NonSpacingMark:
                 case UnicodeCategory.EnclosingMark:
                 case UnicodeCategory.SpacingCombiningMark:
-                case UnicodeCategory.DecimalDigitNumber:
-                case UnicodeCategory.LetterNumber:
-                case UnicodeCategory.OtherNumber:
                     return true;
                 default:
                     return false;

@@ -102,6 +102,19 @@ const { text } = await generateText({
 });</code></pre>
     <p>Text, reasoning, tool-call inputs and tool results are redacted before each model call. Text, tool calls, structured output and streamed deltas are restored, even when a placeholder is split across chunks. Files and images pass through unchanged. Pass <code>{ session: createSession() }</code> to keep the same placeholders across the steps and turns of one conversation.</p>
 
+    <h2>Use it in a LangChain agent</h2>
+    <p>LangChain agents take a middleware, in Python and in JavaScript. The model works with placeholders, your tools run with the real values, and the message stream shows them.</p>
+    <pre><code># pip install "flare-redact[langchain]"
+from langchain.agents import create_agent
+from flare_redact.langchain import FlareRedactMiddleware
+
+agent = create_agent(
+    "openai:gpt-5",
+    tools=[send_email],
+    middleware=[FlareRedactMiddleware(enable=["pii"])],
+)</code></pre>
+    <p>In JavaScript, pass <code>flareRedactMiddleware({ enable: ['pii'] })</code> from <code>flare-redact/langchain</code> to <code>createAgent</code>. LangChain's own <code>PIIMiddleware</code> covers five types and does not put values back; this one also finds API keys, tokens and passwords, and restores what it hid. List it first. A middleware that calls a model of its own, such as <code>SummarizationMiddleware</code>, is not covered.</p>
+
     <h2>Use a session with any model API</h2>
     <p>A session is useful for an OpenAI-compatible provider, a local model, or your own transport. One session keeps a stable mapping for one conversation.</p>
     <pre><code>import { createSession } from 'flare-redact';

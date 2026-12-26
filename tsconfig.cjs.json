@@ -15,6 +15,7 @@
     "src/stream.ts",
     "src/llm.ts",
     "src/ai-sdk.ts",
+    "src/langchain.ts",
     "src/ml.ts",
     "src/entities.ts",
     "src/tool.ts",

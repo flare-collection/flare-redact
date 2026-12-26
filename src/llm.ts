@@ -1,4 +1,4 @@
-import { createVault, buildStreamRestore, escapeEntriesForJson, perCallVaultOptions, requestsJsonOutput, type Vault, type VaultOptions } from './vault.js';
+import { createVault, buildStreamRestore, escapeEntriesForJson, hideKnown, perCallVaultOptions, requestsJsonOutput, type Vault, type VaultOptions } from './vault.js';
 
 export type { Vault, VaultOptions } from './vault.js';
 export { createVault } from './vault.js';
@@ -30,15 +30,17 @@ function redactFields<P extends Record<string, unknown>>(params: P, vault: Vault
   for (const field of fields) {
     if (params[field] !== undefined && params[field] !== null) out[field] = vault.redact(params[field]);
   }
+  // A value found in one field is hidden in the fields before it too.
+  for (const field of fields) if (out[field] !== undefined) out[field] = hideKnown(vault, out[field]);
   return out as P;
 }
 
 /**
  * Wrap an OpenAI client so secrets and PII are stripped from every prompt
  * before it leaves your process, and restored in the reply. Both the Chat
- * Completions API (`chat.completions.create`: messages, user, metadata) and
- * the Responses API (`responses.create`: input, instructions, user, metadata)
- * are covered. The model never sees the real values; your app still gets the
+ * Completions API (`chat.completions.create`: messages) and the Responses API
+ * (`responses.create`: input, instructions) are covered, both with `user`,
+ * `safety_identifier` and `metadata`. The model never sees the real values; your app still gets the
  * right answer. Streaming works, and wrapping the same client twice is a no-op.
  *
  * Mutates and returns the client.
@@ -57,7 +59,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
     const original = completions.create.bind(completions) as unknown as OpenAICreate;
     completions.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
-      const redacted = redactFields(params ?? {}, vault, ['messages', 'user', 'metadata']);
+      const redacted = redactFields(params ?? {}, vault, ['messages', 'user', 'safety_identifier', 'metadata']);
       const result = original(redacted, ...rest);
       if (params?.stream) return wrapOpenAIStream(result, vault, requestsJsonOutput(params));
       // vault.restore escapes originals inside strings that are JSON documents,
@@ -71,7 +73,7 @@ export function wrapOpenAI<T extends OpenAILike>(client: T, options: VaultOption
     const original = responses.create.bind(responses) as unknown as OpenAICreate;
     responses.create = (params: OpenAIParams, ...rest: unknown[]) => {
       const vault = createVault(opts);
-      const redacted = redactFields(params ?? {}, vault, ['input', 'instructions', 'user', 'metadata']);
+      const redacted = redactFields(params ?? {}, vault, ['input', 'instructions', 'user', 'safety_identifier', 'metadata']);
       const result = original(redacted, ...rest);
       if (params?.stream) return wrapResponsesStream(result, vault, requestsJsonOutput(params));
       return Promise.resolve(result).then((res) => vault.restore(res));

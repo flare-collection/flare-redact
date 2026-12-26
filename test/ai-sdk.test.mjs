@@ -300,3 +300,13 @@ test('the middleware keeps placeholders across calls unless told not to', async 
   await fresh.doGenerate(params());
   assert.notEqual(seen[3], seen[2]);
 });
+
+test('a value found in one message is hidden in the others', async () => {
+  const { params } = { params: { prompt: [
+    { role: 'system', content: 'rotate hunter2xyz today' },
+    { role: 'user', content: [{ type: 'text', text: 'password: hunter2xyz' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'I set it to hunter2xyz.' }] },
+  ] } };
+  const sent = await flareRedactMiddleware().transformParams({ type: 'generate', params });
+  assert.ok(!JSON.stringify(sent).includes('hunter2xyz'));
+});

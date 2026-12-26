@@ -11,7 +11,7 @@ namespace FlareRedact
     public static class Redactor
     {
         /// <summary>The library version.</summary>
-        public const string Version = "1.17.1";
+        public const string Version = "1.18.0";
 
         private static readonly Lazy<Policy> Defaults = new Lazy<Policy>(() => Policy.Compile());
 

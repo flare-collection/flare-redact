@@ -21,7 +21,7 @@ redact({ note: 'my aws key is AKIAIOSFODNN7EXAMPLE', password: 'hunter2' });
 
 ```js
 const { redact } = require('flare-redact');   // CommonJS works the same way
-import { redact } from 'flare-redact/lite';   // browsers/edge: same API, no entity recognition, ~41 KB gzipped
+import { redact } from 'flare-redact/lite';   // browsers/edge: same API, no entity recognition, ~43 KB gzipped
 ```
 
 ## Core API (from 'flare-redact')
@@ -118,6 +118,18 @@ const model = wrapLanguageModel({ model: baseModel, middleware: flareRedactMiddl
 // restores text, reasoning, tool calls (JSON-escaped), structured output, streams split mid-placeholder
 // flareRedactMiddleware({ session: createSession() }) keeps one vault, so placeholders stay stable across calls
 ```
+
+```python
+# LangChain agents (Python 1.0 or later, JavaScript 1.2.29 or later): pip install "flare-redact[langchain]"
+from langchain.agents import create_agent
+from flare_redact.langchain import FlareRedactMiddleware
+agent = create_agent("openai:gpt-5", tools=[send_email], middleware=[FlareRedactMiddleware(enable=["pii"])])
+# the model sees placeholders; tools run with real values; state, structured output and stream_mode="messages" are restored
+# JavaScript: createAgent({ model, tools, middleware: [flareRedactMiddleware({ enable: ['pii'] })] }) from 'flare-redact/langchain'
+# limits: list it first; middleware with a model of its own (SummarizationMiddleware, AutoModeMiddleware, LLMToolEmulator) is not covered; reasoning keeps its placeholders
+```
+
+A vault also hides a stored value where no detector recognises it: after `password: hunter2xyz`, a later `I set it to hunter2xyz` is covered too. Exact matches only, of values with 8 characters or more, or 6 and 7 when not all letters; numbers and member names stay.
 
 Chat sessions: `import { createSession } from 'flare-redact/session'`: redact in, restore out, streaming-safe, `session.reset()`.
 

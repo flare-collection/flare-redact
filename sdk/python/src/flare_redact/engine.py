@@ -621,11 +621,12 @@ class SensitiveRule(NamedTuple):
 
     ``replace`` gets the text of a string, number or byte array found under a
     sensitive key and returns its replacement, or ``None`` when the allowlist
-    keeps it.
+    keeps it. ``leaves`` says whether a string directly under a key stays as it is.
     """
 
     matches: Callable[[str], bool]
     replace: Callable[[str], Optional[str]]
+    leaves: Optional[Callable[[str, str], bool]] = None
 
 
 def map_graph(
@@ -673,7 +674,11 @@ def map_graph(
             cache[identity] = out
             # Keys are field names and stay as they are (FRS-1 §10); only the
             # values are redacted, which is also all that scan() reports on.
+            leaves = rule.leaves if rule is not None else None
             for key, item in node.items():
+                if leaves is not None and isinstance(key, str) and isinstance(item, str) and leaves(key, item):
+                    out[key] = item
+                    continue
                 sensitive = hot or (rule is not None and isinstance(key, str) and rule.matches(key))
                 out[key] = walk(item, sensitive)
             return out

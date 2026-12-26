@@ -190,6 +190,313 @@ export function buildRestore(entries: Array<[string, string]>): (text: string) =
   };
 }
 
+const LETTERS_ONLY = /^[\p{L}\p{M}]+$/u;
+
+/**
+ * An ASCII letter, a digit or `_`. Other letters do not count: Chinese,
+ * Japanese, Korean and Thai text puts a value right next to its own words.
+ */
+function wordAt(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  return (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || code === 95;
+}
+
+/** Whether a backslash at `at` starts an escape: an even number of backslashes stand before it. */
+function startsEscape(text: string, at: number): boolean {
+  if (text[at] !== '\\') return false;
+  let first = at;
+  while (first > 0 && text[first - 1] === '\\') first--;
+  return (at - first) % 2 === 0;
+}
+
+/** Whether the text before `at` ends in a JSON escape such as `\n` or `\u0020`. */
+const afterEscape = (text: string, at: number): boolean =>
+  (at > 1 && 'bfnrt'.includes(text[at - 1]!) && startsEscape(text, at - 2))
+  || (at > 5 && text[at - 5] === 'u' && hex4(text, at - 4) >= 0 && startsEscape(text, at - 6));
+
+/**
+ * Whether a stored original is looked for in other text (FRS-1 §11). Short
+ * values, and short plain words such as `secret`, turn up in ordinary text; the
+ * upper limit bounds the work a hostile value can cause.
+ */
+function isSearchable(original: string): boolean {
+  if (original.length < 6) return false;
+  const length = [...original].length;
+  return length <= 8192 && (length >= 8 || (length >= 6 && !LETTERS_ONLY.test(original)));
+}
+
+/** A string to look for: a stored original, or a placeholder, which stays as it is. */
+interface Known {
+  text: string;
+  placeholder: string;
+  original: boolean;
+  /** Whether the original starts and ends with a word character. */
+  wordStart: boolean;
+  wordEnd: boolean;
+  /** How many strings lead up to this one through `prefix`, itself included. */
+  depth: number;
+  /** The longest other string that this one starts with. */
+  prefix?: Known;
+  /** A string further up the same line, so a search along it takes logarithmic time. */
+  jump?: Known;
+  /** The longest one up the line that does not end inside a word of this one. */
+  open?: Known;
+  /** The longest one up the line that is a placeholder. */
+  token?: Known;
+}
+
+const HEAD = 6;
+
+/** How many keys sort before `text` or equal it. */
+function countUpTo(keys: Known[], text: string): number {
+  let lo = 0;
+  let hi = keys.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (keys[mid]!.text <= text) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Where the keys that start with the one at `at` end: they stand right after it. */
+function endOfStart(keys: Known[], at: number): number {
+  const { text } = keys[at]!;
+  let lo = at + 1;
+  let hi = keys.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (keys[mid]!.text.slice(0, text.length) === text) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** How many characters two strings have in common at the start; slices compare much faster than characters. */
+function commonStart(a: string, b: string): number {
+  let lo = 0;
+  let hi = Math.min(a.length, b.length);
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (a.slice(lo, mid) === b.slice(lo, mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** The longest key that `text` starts with, given the last key that does not sort after `text`. */
+function longestStart(last: Known | undefined, text: string): Known | undefined {
+  if (!last || text.slice(0, last.text.length) === last.text) return last;
+  if (!last.prefix) return undefined;
+  const common = commonStart(last.text, text);
+  let known: Known | undefined = last;
+  while (known && known.text.length > common) {
+    known = known.jump && known.jump.text.length > common ? known.jump : known.prefix;
+  }
+  return known;
+}
+
+/** Set what follows from `prefix`. The links of the prefix itself must be set already. */
+function link(known: Known, prefix: Known | undefined): void {
+  known.prefix = prefix;
+  if (!prefix) {
+    known.depth = 1;
+    known.jump = known.open = known.token = undefined;
+    return;
+  }
+  const near = prefix.jump?.depth ?? 0;
+  known.depth = prefix.depth + 1;
+  known.jump = prefix.depth - near === near - (prefix.jump?.jump?.depth ?? 0) ? prefix.jump?.jump : prefix;
+  known.open = prefix.original && prefix.wordEnd && wordAt(known.text, prefix.text.length) ? prefix.open : prefix;
+  known.token = prefix.original ? prefix.token : prefix;
+}
+
+/**
+ * Finds stored originals in text and replaces them with their placeholders.
+ * Placeholders already in the text are stepped over whole, so text inside one
+ * is never rewritten.
+ *
+ * Strings with the same first characters are kept in one sorted list. At a
+ * position, every string that matches there is the last one that does not sort
+ * after the rest of the text, or up its line of prefixes, so the cost hardly
+ * grows with the number of stored values, whatever they look like. A new value
+ * is added without a rebuild.
+ */
+class KnownValues {
+  private readonly groups = new Map<string, { keys: Known[]; longest: number }>();
+  /** The first code units of everything filed, to skip text quickly. */
+  private readonly first = new Set<number>();
+  /** The lengths under HEAD that placeholders have; originals are longer. */
+  private readonly short = new Set<number>();
+  private size = 0;
+  private originals = 0;
+  /** The last run of backslashes seen, so a long one is not counted again at every position. */
+  private runStart = -1;
+  private runEnd = -1;
+  /** How far the quotes of a JSON document were counted, and whether a string is open there. */
+  private quotesTo = 0;
+  private quoted = false;
+
+  /** With `json`, for text that is a JSON document: originals are looked for as they are written there. */
+  constructor(private readonly json: boolean) {}
+
+  /** Take in the entries stored since the last call. */
+  update(entries: Map<string, string>): this {
+    if (this.size === entries.size) return this;
+    const added: Known[] = [];
+    let i = 0;
+    for (const [placeholder, original] of entries) {
+      if (i++ < this.size) continue;
+      if (placeholder) added.push({ text: placeholder, placeholder, original: false, wordStart: false, wordEnd: false, depth: 1 });
+      if (!isSearchable(original)) continue;
+      this.originals++;
+      added.push({
+        text: this.json ? JSON.stringify(original).slice(1, -1) : original,
+        placeholder,
+        original: true,
+        wordStart: wordAt(original, 0),
+        wordEnd: wordAt(original, original.length - 1),
+        depth: 1,
+      });
+    }
+    this.size = entries.size;
+    added.sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+    for (let from = 0; from < added.length; ) {
+      const head = added[from]!.text.slice(0, HEAD);
+      let to = from + 1;
+      while (to < added.length && added[to]!.text.slice(0, HEAD) === head) to++;
+      this.add(head, added.slice(from, to));
+      from = to;
+    }
+    return this;
+  }
+
+  /** File sorted strings that share a head, then link them and the longer keys that start with one of them. */
+  private add(head: string, added: Known[]): void {
+    let group = this.groups.get(head);
+    if (!group) this.groups.set(head, (group = { keys: [], longest: 0 }));
+    const { keys } = group;
+    const fresh: number[] = [];
+    for (const known of added) {
+      const { text } = known;
+      const at = countUpTo(keys, text);
+      const before = keys[at - 1];
+      if (before?.text !== text) {
+        keys.splice(at, 0, known);
+        fresh.push(at);
+      } else if (!known.original && before.original) {
+        // An original that reads like a placeholder: the placeholder stays.
+        before.original = false;
+        if (fresh.at(-1) !== at - 1) fresh.push(at - 1);
+      }
+      group.longest = Math.max(group.longest, text.length);
+      this.first.add(text.charCodeAt(0));
+      if (text.length < HEAD) this.short.add(text.length);
+    }
+
+    let done = 0;
+    for (let f = 0; f < fresh.length; f++) {
+      if (fresh[f]! < done) continue;
+      // The new keys that the current one starts with, each with the end of its range.
+      const around: Array<{ known: Known; end: number }> = [];
+      let next = f;
+      done = endOfStart(keys, fresh[f]!);
+      for (let at = fresh[f]!; at < done; at++) {
+        const known = keys[at]!;
+        while (around.length && around.at(-1)!.end <= at) around.pop();
+        if (fresh[next] === at) {
+          next++;
+          link(known, longestStart(keys[at - 1], known.text));
+          around.push({ known, end: endOfStart(keys, at) });
+          continue;
+        }
+        const nearest = around.at(-1)!.known;
+        link(known, known.prefix && known.prefix.text.length > nearest.text.length ? known.prefix : nearest);
+      }
+    }
+  }
+
+  /** The longest known string that stands at `at`. */
+  private at(text: string, at: number): Known | undefined {
+    const hit = this.inGroup(text, at, text.slice(at, at + HEAD));
+    if (hit || !this.short.size) return hit;
+    for (let length = HEAD - 1; length > 0; length--) {
+      const short = this.short.has(length) && this.inGroup(text, at, text.slice(at, at + length));
+      if (short) return short;
+    }
+    return undefined;
+  }
+
+  /**
+   * An original must not be cut out of a longer word or number, nor start
+   * inside an escape, nor stand outside the strings of a JSON document, where
+   * only a number could be. All originals that match at one position begin with
+   * the same character, so when one cannot start there, none can.
+   */
+  private inGroup(text: string, at: number, head: string): Known | undefined {
+    const group = this.groups.get(head);
+    if (!group) return undefined;
+    const rest = text.slice(at, at + group.longest);
+    const known = longestStart(group.keys[countUpTo(group.keys, rest) - 1], rest);
+    if (!known?.original) return known;
+    if ((this.json && (this.inEscape(text, at) || !this.inString(text, at))) || (known.wordStart && wordAt(text, at - 1) && !afterEscape(text, at))) {
+      return known.token;
+    }
+    return known.wordEnd && wordAt(text, at + known.text.length) ? known.open : known;
+  }
+
+  /** Whether the character at `at` comes right after a backslash that starts an escape. */
+  private inEscape(text: string, at: number): boolean {
+    let start = at;
+    while (start > 0 && text[start - 1] === '\\') {
+      start--;
+      if (start === this.runEnd) {
+        start = this.runStart;
+        break;
+      }
+    }
+    if (start === at) return false;
+    this.runStart = start;
+    this.runEnd = at - 1;
+    return (at - start) % 2 === 1;
+  }
+
+  /** Whether the character at `at` is inside a string of the JSON document. Asked from left to right. */
+  private inString(text: string, at: number): boolean {
+    let i = this.quotesTo;
+    for (; i < at; i++) {
+      const code = text.charCodeAt(i);
+      if (code === 92) i++;
+      else if (code === 34) this.quoted = !this.quoted;
+    }
+    this.quotesTo = i;
+    return this.quoted;
+  }
+
+  hide(text: string): string {
+    if (!this.originals) return text;
+    this.runStart = this.runEnd = -1;
+    this.quotesTo = 0;
+    this.quoted = false;
+    let out = '';
+    let cursor = 0;
+    let i = 0;
+    while (i < text.length) {
+      const known = this.first.has(text.charCodeAt(i)) ? this.at(text, i) : undefined;
+      if (!known) {
+        i++;
+        continue;
+      }
+      if (known.original) {
+        out += text.slice(cursor, i) + known.placeholder;
+        cursor = i + known.text.length;
+      }
+      i += known.text.length;
+    }
+    return cursor === 0 ? text : out + text.slice(cursor);
+  }
+}
+
 /**
  * Each original escaped for the inside of a JSON string literal:
  * `JSON.stringify(value).slice(1, -1)`. A placeholder can only sit inside a
@@ -350,10 +657,34 @@ function redactGraph(
 }
 
 /**
+ * Members in which the APIs of model providers read a fixed word. A password
+ * that is such a word (`assistant`, `required`) must not replace it, or the
+ * provider rejects the request (FRS-1 §11).
+ */
+const FIXED_WORDS = new Set(['role', 'type', 'status', 'tool_choice', 'truncation']);
+
+const HIDE_KNOWN = new WeakMap<Vault, <T>(input: T) => T>();
+
+/**
+ * The second half of `redact()` on its own: replaces the values the vault
+ * already holds and looks for nothing new. A caller that redacts one request
+ * in several calls runs it over the result, so a value found in a later part is
+ * hidden in the earlier ones too.
+ */
+export function hideKnown<T>(vault: Vault, input: T): T {
+  return HIDE_KNOWN.get(vault)?.(input) ?? input;
+}
+
+/**
  * A reversible redactor. `redact()` swaps each secret for a stable opaque
  * placeholder and remembers the mapping; `restore()` puts the originals back.
  * The same value always gets the same placeholder, so references survive a
- * round trip — send the redacted text to an LLM, then restore its answer.
+ * round trip: send the redacted text to an LLM, then restore its answer.
+ *
+ * A value the vault holds is also hidden where no detector would recognise it:
+ * after `password: hunter2xyz`, a later `I set it to hunter2xyz` is covered as
+ * well. That takes an exact match of 8 characters or more, or of 6 or 7 that are
+ * not all letters. Numbers and member names stay as they are.
  */
 export function createVault(opts: VaultOptions = {}): Vault {
   const dets = resolveDetectors(opts);
@@ -382,7 +713,42 @@ export function createVault(opts: VaultOptions = {}): Vault {
   // What the current redact() call stored, so a failed call can take it out.
   let added: Array<[string, string]> = [];
 
-  const mint = (value: string, detId: string): string => {
+  // How long the placeholders are, by the character they start with, and the
+  // characters they end with: enough to skip nearly every other text.
+  const lengths = new Map<number, Set<number>>();
+  const ends = new Set<number>();
+  /** The length of the longest placeholder that stands at `at`, or 0. */
+  const placeholderAt = (text: string, at: number): number => {
+    let hit = 0;
+    for (const length of lengths.get(text.charCodeAt(at)) ?? []) {
+      if (length > hit && ends.has(text.charCodeAt(at + length - 1)) && phToOrig.has(text.slice(at, at + length))) hit = length;
+    }
+    return hit;
+  };
+
+  // Text that went through this vault before can hold its placeholders. One
+  // inside a new original would come back from a restore as it is, so they stay
+  // in the text and only the pieces around them are stored, once all are found:
+  // a piece may get a placeholder that the rest of the value reads like.
+  const mint = (captured: string, detId: string): string => {
+    const parts: string[] = [];
+    let from = 0;
+    for (let at = 0; at < captured.length; ) {
+      const length = placeholderAt(captured, at);
+      if (!length) {
+        at++;
+        continue;
+      }
+      parts.push(captured.slice(from, at), captured.slice(at, at + length));
+      from = at += length;
+    }
+    if (!from) return store(captured, detId);
+    parts.push(captured.slice(from));
+    // Pieces and placeholders take turns.
+    return parts.map((part, i) => (part && i % 2 === 0 ? store(part, detId) : part)).join('');
+  };
+
+  const store = (value: string, detId: string): string => {
     const existing = origToPh.get(value);
     if (existing) return existing;
     if (phToOrig.size >= maxEntries) {
@@ -398,8 +764,16 @@ export function createVault(opts: VaultOptions = {}): Vault {
     origToPh.set(value, ph);
     phToOrig.set(ph, value);
     added.push([value, detId]);
+    if (ph) {
+      const start = ph.charCodeAt(0);
+      lengths.set(start, (lengths.get(start) ?? new Set()).add(ph.length));
+      ends.add(ph.charCodeAt(ph.length - 1));
+    }
     return ph;
   };
+
+  // The stored values, ready to be found in text: as they are, and as JSON writes them.
+  let known: { plain: KnownValues; json: KnownValues } | undefined;
 
   // A redact() call stores all of its values or none of them, so an input
   // that fails part way (a limit, a string too long) leaves the vault as it was.
@@ -414,6 +788,7 @@ export function createVault(opts: VaultOptions = {}): Vault {
         phToOrig.delete(ph);
         counts.set(detId, counts.get(detId)! - 1);
       }
+      known = undefined;
       throw error;
     } finally {
       added = [];
@@ -458,14 +833,26 @@ export function createVault(opts: VaultOptions = {}): Vault {
     }, true));
   });
 
-  return {
-    redact: <T>(input: T) => atomically(() => redactGraph(withPaths(input), redactStr, matchKey, allow, mint) as T),
+  const hideKnownIn = <T>(input: T): T => {
+    if (!phToOrig.size) return input;
+    const { plain, json } = (known ??= { plain: new KnownValues(false), json: new KnownValues(true) });
+    return mapGraph(input, (text) => (isJsonDocument(text) ? json : plain).update(phToOrig).hide(text), {
+      matches: () => false,
+      replace: () => undefined,
+      leaves: (key, text) => FIXED_WORDS.has(key) && origToPh.has(text),
+    }) as T;
+  };
+
+  const vault: Vault = {
+    redact: <T>(input: T) => atomically(() => hideKnownIn(redactGraph(withPaths(input), redactStr, matchKey, allow, mint) as T)),
     restore: <T>(input: T) => walkStrings(input, buildJsonAwareRestore([...phToOrig])) as T,
     entries: () => [...phToOrig],
     get size() {
       return phToOrig.size;
     },
   };
+  HIDE_KNOWN.set(vault, hideKnownIn);
+  return vault;
 }
 
 /**

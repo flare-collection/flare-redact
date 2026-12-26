@@ -65,6 +65,15 @@ for (;;) {
 }
 check('ai-sdk middleware hides the prompt and restores a split stream', placeholder !== '' && streamed === 'bob@corp.com');
 
+// The LangChain middleware proxies the model and copies messages.
+const langchain = await import(new URL('../dist/langchain.js', import.meta.url).href);
+let sent = '';
+const answer = await langchain.flareRedactMiddleware().wrapModelCall({
+  model: { invoke: async (messages) => ({ type: 'ai', content: (sent = messages[0].content) }) },
+  messages: [{ type: 'human', content: 'mail bob@corp.com' }],
+}, (request) => request.model.invoke(request.messages));
+check('langchain middleware hides the prompt and restores the reply', !sent.includes('bob@corp.com') && answer.content === 'mail bob@corp.com');
+
 const runtime = typeof Bun !== 'undefined' ? `bun ${Bun.version}`
   : typeof Deno !== 'undefined' ? `deno ${Deno.version.deno}`
   : `node ${globalThis.process?.version ?? 'unknown'}`;

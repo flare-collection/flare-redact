@@ -12,6 +12,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::engine::Policy;
+use crate::known::{KnownValues, PlaceholderSizes};
 use crate::value::number_text;
 use crate::{Error, Options};
 
@@ -26,6 +27,11 @@ pub enum PlaceholderStyle {
     Readable,
 }
 
+/// Members in which the APIs of model providers read a fixed word. A password that
+/// is such a word (`assistant`, `required`) must not replace it, or the provider
+/// rejects the request (SPEC §11).
+const FIXED_WORDS: [&str; 5] = ["role", "type", "status", "tool_choice", "truncation"];
+
 /// A caller-supplied placeholder generator: detector id and occurrence index in,
 /// placeholder out.
 type PlaceholderFn = Box<dyn Fn(&str, usize) -> String + Send + Sync>;
@@ -35,6 +41,11 @@ type PlaceholderFn = Box<dyn Fn(&str, usize) -> String + Send + Sync>;
 /// The same value always maps to the same placeholder within one vault, so
 /// references survive a round trip: "email the address in message 1" still
 /// resolves after redaction.
+///
+/// A value the vault holds is also hidden where no detector would recognise it:
+/// after `password: hunter2xyz`, a later `I set it to hunter2xyz` is covered as
+/// well. That takes an exact match of 8 characters or more, or of 6 or 7 that are
+/// not all letters. Numbers and member names stay as they are.
 pub struct Vault {
     policy: Policy,
     style: PlaceholderStyle,
@@ -43,6 +54,8 @@ pub struct Vault {
     by_placeholder: HashMap<String, String>,
     order: Vec<String>,
     counts: HashMap<String, usize>,
+    known: KnownValues,
+    sizes: PlaceholderSizes,
 }
 
 /// An opaque token: 12 bytes from the operating system's CSPRNG, in hex (SPEC
@@ -83,6 +96,8 @@ impl Vault {
             by_placeholder: HashMap::new(),
             order: Vec::new(),
             counts: HashMap::new(),
+            known: KnownValues::default(),
+            sizes: PlaceholderSizes::default(),
         }
     }
 
@@ -114,7 +129,26 @@ impl Vault {
         }
     }
 
-    fn mint(&mut self, value: &str, detector_id: &str) -> Result<String, Error> {
+    /// What a captured value becomes. Text that went through this vault before can
+    /// hold its placeholders: those stay, and only what stands around them is
+    /// stored. The value is split before anything of it is stored, so a placeholder
+    /// minted here is not taken for text that reads like it.
+    fn mint(&mut self, captured: &str, detector_id: &str) -> Result<String, Error> {
+        let parts = self.sizes.split(captured, &self.by_placeholder);
+        if parts.len() == 1 {
+            return self.mint_part(captured, detector_id);
+        }
+        let mut out = String::with_capacity(captured.len());
+        for (i, part) in parts.into_iter().enumerate() {
+            match i % 2 == 0 && !part.is_empty() {
+                true => out.push_str(&self.mint_part(part, detector_id)?),
+                false => out.push_str(part),
+            }
+        }
+        Ok(out)
+    }
+
+    fn mint_part(&mut self, value: &str, detector_id: &str) -> Result<String, Error> {
         if let Some(existing) = self.by_value.get(value) {
             return Ok(existing.clone());
         }
@@ -134,11 +168,20 @@ impl Vault {
         self.by_value.insert(value.to_string(), placeholder.clone());
         self.by_placeholder.insert(placeholder.clone(), value.to_string());
         self.order.push(placeholder.clone());
+        self.known.add(&placeholder, value);
+        self.sizes.add(&placeholder);
         Ok(placeholder)
     }
 
     /// Replace every secret in `text` with a stable placeholder.
     pub fn redact_str(&mut self, text: &str) -> Result<String, Error> {
+        let out = self.redact_text(text)?;
+        // The values the vault holds, also those found later in the same input.
+        self.known.file_added();
+        Ok(self.known.hide(&out))
+    }
+
+    fn redact_text(&mut self, text: &str) -> Result<String, Error> {
         // Only the secret becomes a placeholder; a key name, scheme or quotes
         // around it stay, so `DB_PASSWORD=...` keeps its name (SPEC §11).
         let plan: Vec<(usize, usize, String, String, String, String)> = self
@@ -178,13 +221,19 @@ impl Vault {
     /// Every string and number under a sensitive key gets one (SPEC §9); a
     /// number comes back from [`Vault::restore`] as its text.
     pub fn redact(&mut self, value: &Value) -> Result<Value, Error> {
-        self.redact_at(value, false)
+        let out = self.redact_at(value, false)?;
+        if !self.known.is_searched() {
+            return Ok(out);
+        }
+        self.known.file_added();
+        let leaves = |key: &str, text: &str| FIXED_WORDS.contains(&key) && self.by_value.contains_key(text);
+        Ok(map_strings(&out, &|text| self.known.hide(text), &leaves))
     }
 
     fn redact_at(&mut self, value: &Value, hot: bool) -> Result<Value, Error> {
         Ok(match value {
             Value::String(text) if hot && !self.policy.allows(text) => Value::String(self.mint(text, "sensitive_key")?),
-            Value::String(text) => Value::String(self.redact_str(text)?),
+            Value::String(text) => Value::String(self.redact_text(text)?),
             Value::Number(number) if hot => {
                 let text = number_text(number);
                 match self.policy.allows(&text) {
@@ -239,7 +288,7 @@ impl Vault {
     /// object or array gets the originals JSON-escaped.
     pub fn restore(&self, value: &Value) -> Value {
         let restorer = Restorer::json_aware(&self.entries());
-        restore_value(value, &restorer)
+        map_strings(value, &|text| restorer.restore(text), &|_, _| false)
     }
 
     /// A restorer for streamed output, safe across chunk boundaries.
@@ -256,7 +305,7 @@ impl Vault {
 
 /// `value` as it must appear inside a JSON string literal (FRS-1 §11): quote,
 /// backslash and control characters escaped, nothing else.
-fn json_escape(value: &str) -> String {
+pub(crate) fn json_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
         match c {
@@ -290,7 +339,7 @@ pub fn escape_entries_for_json(entries: &[(String, String)]) -> Vec<(String, Str
         .collect()
 }
 
-fn hex4(text: &str, at: usize) -> Option<u32> {
+pub(crate) fn hex4(text: &str, at: usize) -> Option<u32> {
     let digits = text.get(at..at + 4)?;
     match digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         true => u32::from_str_radix(digits, 16).ok(),
@@ -365,14 +414,19 @@ pub fn is_json_document(text: &str) -> bool {
         && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
 }
 
-fn restore_value(value: &Value, restorer: &Restorer) -> Value {
+/// Transform every string in `value`, except those directly under a member for
+/// which `leaves` says so.
+fn map_strings(value: &Value, transform: &dyn Fn(&str) -> String, leaves: &dyn Fn(&str, &str) -> bool) -> Value {
     match value {
-        Value::String(text) => Value::String(restorer.restore(text)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| restore_value(item, restorer)).collect()),
+        Value::String(text) => Value::String(transform(text)),
+        Value::Array(items) => Value::Array(items.iter().map(|item| map_strings(item, transform, leaves)).collect()),
         Value::Object(entries) => Value::Object(
             entries
                 .iter()
-                .map(|(key, entry)| (key.clone(), restore_value(entry, restorer)))
+                .map(|(key, entry)| match entry {
+                    Value::String(text) if leaves(key, text) => (key.clone(), entry.clone()),
+                    _ => (key.clone(), map_strings(entry, transform, leaves)),
+                })
                 .collect(),
         ),
         other => other.clone(),

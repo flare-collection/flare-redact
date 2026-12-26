@@ -63,7 +63,7 @@ import { redact } from 'flare-redact/lite';     // browsers and edge functions
 ```
 
 `flare-redact/lite` is the same API without [free-text entity
-recognition](#free-text-pii-without-a-model), about 41 KB gzipped instead of 70 KB.
+recognition](#free-text-pii-without-a-model), about 43 KB gzipped instead of 73 KB.
 Every secret detector and the pattern detectors for emails, cards, phones and IDs
 are in it; `entities: true` throws `ERR_ENTITIES_UNAVAILABLE` there, and the `llm`
 and `gdpr` presets run without entities.
@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.17.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.0#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.17.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.18.0" }
 ```
 
 ```python
@@ -563,6 +563,76 @@ sit in different trust domains, use the scoped boundaries in
 [Protect tool calls and MCP loops](#protect-tool-calls-and-mcp-loops) or
 [FlareFlow](#enforce-information-flow-across-agent-tools).
 
+### LangChain agents
+
+One middleware for agents made with `create_agent` (Python, LangChain 1.0 or
+later) or `createAgent` (JavaScript, LangChain 1.2.29 or later):
+
+```python
+from langchain.agents import create_agent
+from flare_redact.langchain import FlareRedactMiddleware  # pip install "flare-redact[langchain]"
+
+agent = create_agent(
+    "openai:gpt-5",
+    tools=[send_email],
+    middleware=[FlareRedactMiddleware(enable=["pii"])],
+)
+```
+
+```js
+import { createAgent } from 'langchain';
+import { flareRedactMiddleware } from 'flare-redact/langchain';
+
+const agent = createAgent({
+  model: 'openai:gpt-5',
+  tools: [sendEmail],
+  middleware: [flareRedactMiddleware({ enable: ['pii'] })],
+});
+```
+
+On each model call:
+
+- The system prompt, messages, earlier tool calls and tool results are redacted
+  on copies before the provider sees them. A value found in one message is
+  hidden in all of them, so a password the user gave as `password: hunter2xyz`
+  stays hidden when a later message only says `hunter2xyz`.
+- The reply is restored before LangChain reads it. Tools run with the real
+  arguments and structured output is validated with the real values. The agent
+  state and `stream_mode="messages"` hold the real values too, also when a
+  placeholder is split across chunks.
+- A value keeps its placeholder on every turn, which keeps the provider's prompt
+  cache working. Pass `placeholder_key` (`placeholderKey`) to keep them after a
+  restart or across processes.
+
+LangChain has a `PIIMiddleware` of its own. It handles five types (email,
+credit card, IP, MAC address, URL) and the regular expressions you add, and what
+it masks stays masked. Use this one when the prompts can hold API keys, tokens,
+passwords or national IDs, or when tools and users need the real values back.
+
+What to know before you rely on it:
+
+- **List it first.** The middleware after it then works with placeholders too,
+  and what it adds to the prompt is redacted at the model. Only middleware that
+  swaps the model, such as `ModelFallbackMiddleware`, goes before it: text added
+  after such a swap is not redacted.
+- **Middleware with a model of its own is not covered.** `SummarizationMiddleware`
+  sends its model the real conversation, and `AutoModeMiddleware` and
+  `LLMToolEmulator` send theirs the real tool arguments.
+- **Images, audio and files go through as they are**, and so do the URLs that
+  point to them. Text files sent as text are redacted.
+- **Tool definitions are not redacted**: names, descriptions and schemas.
+- **State, checkpoints and traces hold the real values.** They are yours, but if
+  LangSmith tracing is on, the state goes there too. Set `LANGSMITH_HIDE_INPUTS`
+  and `LANGSMITH_HIDE_OUTPUTS`, or redact it with an anonymizer.
+- **Reasoning keeps its placeholders**, in the state and in the stream. Providers
+  reject signed reasoning that comes back changed.
+- **Any tool can receive a restored value.** The model decides which placeholder
+  goes into which call. When tools belong to different trust domains, use
+  [`createAgentFlow`](#enforce-information-flow-across-agent-tools), or have a
+  person approve the call.
+- In Python, `astream_events` version 1 and 2 report the model's raw output,
+  placeholders included.
+
 ## Ways to hide a value
 
 Pick a `mode` depending on whether you still need to *reason* about the data
@@ -621,6 +691,20 @@ The same value gets the same placeholder inside one vault, so references survive
 the round trip. Default placeholders include 96 random bits instead of a global
 sequence number. Human-readable `[EMAIL_1]` counters remain available through
 `createVault({ placeholderStyle: 'readable' })` for trusted local workflows.
+
+A value the vault holds is also hidden where no detector would recognise it.
+After `password: hunter2xyz`, a later `I set it to hunter2xyz` gets the same
+placeholder. The limits:
+
+- It covers values of 8 characters or more, and of 6 or 7 when they are not all
+  letters. Shorter ones would hit ordinary words.
+- The match is exact. Another spelling, another case or an encoded copy is not
+  found, and neither is the value inside a longer word, as in `hunter2xyz9`.
+- Numbers and member names in objects and JSON stay as they are. So does a value
+  that is a whole `role`, `type`, `status`, `tool_choice` or `truncation`, so a
+  password `assistant` does not break a chat request.
+- A value with quotes, backslashes or line breaks is found in a string that is
+  one JSON document, not in JSON Lines or in JSON quoted inside other text.
 
 To keep placeholders the same across vaults, pass a secret as
 `placeholderKey`. Each placeholder is then an HMAC of the value, so a
@@ -1470,7 +1554,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.17.1
+    rev: v1.18.0
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1535,7 +1619,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.17.1 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.18.0 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1802,6 +1886,9 @@ redactPrompt(text, opts?): { text, vault }
 // from 'flare-redact/ai-sdk'
 flareRedactMiddleware(opts?)                    // Vercel AI SDK: wrapLanguageModel({ model, middleware })
                                                 // opts.session keeps one vault across calls
+
+// from 'flare-redact/langchain'
+flareRedactMiddleware(opts?)                    // LangChain: createAgent({ model, tools, middleware: [...] })
 
 // from 'flare-redact/tool'
 createScopedToolBoundary(opts?)                // scope-safe model ↔ tool/MCP boundary

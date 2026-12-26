@@ -328,6 +328,12 @@ export interface BodyRedactionOptions {
   nonJson: boolean;
   /** Redact a parsed value or a string. */
   redact: <T>(value: T) => T;
+  /**
+   * Replace only what `redact` has already found. Where a body is redacted one
+   * part at a time (paths, form fields, multipart), this runs over the parts
+   * again, so a value found in a later one is hidden in the earlier ones too.
+   */
+  hide?: <T>(value: T) => T;
 }
 
 export interface BodyRedactionResult {
@@ -364,6 +370,15 @@ function redactJson(raw: string, parsed: unknown, paths: ParsedPath[] | undefine
  * was redacted in comes back as the same string.
  */
 export function redactBody(raw: string, options: BodyRedactionOptions): BodyRedactionResult {
+  const { contentType, paths, hide } = options;
+  const result = redactParts(raw, options);
+  const inParts = paths?.length || isFormType(contentType) || isMultipartType(contentType);
+  if (!hide || !inParts || result.body === raw) return result;
+  const again = redactParts(result.body, { ...options, redact: hide });
+  return { ...result, body: again.body, ...('parsed' in again && { parsed: again.parsed }) };
+}
+
+function redactParts(raw: string, options: BodyRedactionOptions): BodyRedactionResult {
   const { contentType, paths, nonJson, redact } = options;
 
   if (isJsonType(contentType)) {
@@ -448,7 +463,9 @@ function utf8(bytes: Buffer): string | undefined {
 export function redactRequestBody(raw: Buffer, options: BodyRedactionOptions): RequestBodyResult {
   if (isMultipartType(options.contentType)) {
     const result = redactMultipart(raw, options.contentType, options.redact);
-    return { body: result.body, changed: result.body !== raw, inspected: result.texts };
+    const changed = result.body !== raw;
+    const body = changed && options.hide ? redactMultipart(result.body, options.contentType, options.hide).body : result.body;
+    return { body, changed, inspected: result.texts };
   }
   // Text that is not valid UTF-8 is read leniently: the scan still sees the
   // ASCII in it, and if nothing is redacted the original bytes go on.

@@ -72,9 +72,21 @@ final class TermsMatcher {
 
     /** The boundary class of SPEC §9: letters, combining marks, numbers and {@code _}. */
     static boolean isWord(int code) {
-        if (code == '_') {
+        if (code == '_' || isLetterOrMark(code)) {
             return true;
         }
+        switch (Character.getType(code)) {
+            case Character.DECIMAL_DIGIT_NUMBER:
+            case Character.LETTER_NUMBER:
+            case Character.OTHER_NUMBER:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** General categories L and M. */
+    static boolean isLetterOrMark(int code) {
         switch (Character.getType(code)) {
             case Character.UPPERCASE_LETTER:
             case Character.LOWERCASE_LETTER:
@@ -84,9 +96,6 @@ final class TermsMatcher {
             case Character.NON_SPACING_MARK:
             case Character.ENCLOSING_MARK:
             case Character.COMBINING_SPACING_MARK:
-            case Character.DECIMAL_DIGIT_NUMBER:
-            case Character.LETTER_NUMBER:
-            case Character.OTHER_NUMBER:
                 return true;
             default:
                 return false;

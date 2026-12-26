@@ -48,6 +48,8 @@ interface Recipe {
   /** Any of these dependencies triggers the recipe; the first one found is named. */
   deps: readonly string[];
   title: string;
+  /** Leaves the recipe out for a version range it does not fit. */
+  fits?: (range: string) => boolean;
   /** `range` is the version range package.json asks for. */
   code: (dep: string, range: string) => string;
 }
@@ -84,6 +86,17 @@ import { flareRedactMiddleware } from 'flare-redact/ai-sdk';
 
 // baseModel is any AI SDK model: openai('...'), anthropic('...'), google('...'), ...
 const model = wrapLanguageModel({ model: baseModel, middleware: flareRedactMiddleware({ preset: '${LLM}' }) });`,
+  },
+  {
+    deps: ['langchain'],
+    title: 'LangChain: prompts are redacted before they leave, tools and replies get the real values',
+    // createAgent came with LangChain 1.
+    fits: (range) => (major(range) ?? 1) >= 1,
+    code: () => `import { createAgent } from 'langchain';
+import { flareRedactMiddleware } from 'flare-redact/langchain';
+
+// First in the list: the ones after it then work with placeholders too.
+const agent = createAgent({ model, tools, middleware: [flareRedactMiddleware({ preset: '${LLM}' })] });`,
   },
   {
     deps: SENTRY_SDKS,
@@ -138,7 +151,7 @@ export function planInit(pkg: PackageJson | undefined): InitPlan {
   const deps = { ...pkg?.devDependencies, ...pkg?.dependencies };
   const has = (name: string): boolean => Object.prototype.hasOwnProperty.call(deps, name);
   const steps: InitStep[] = RECIPES.flatMap((recipe) => {
-    const dep = recipe.deps.find(has);
+    const dep = recipe.deps.find((name) => has(name) && (recipe.fits?.(String(deps[name] ?? '')) ?? true));
     return dep ? [{ found: dep, title: recipe.title, code: recipe.code(dep, String(deps[dep] ?? '')) }] : [];
   });
   // No logger found: console is the logger.
@@ -237,8 +250,8 @@ USAGE
 
 Reads package.json in dir (default: the current directory) and prints the lines
 to paste for each library it recognises: openai, @anthropic-ai/sdk, the
-Vercel AI SDK (ai), Sentry, pino, winston and express, with console as the
-fallback. It never edits source files.
+Vercel AI SDK (ai), langchain, Sentry, pino, winston and express, with console
+as the fallback. It never edits source files.
 
   --ci      also write ${WORKFLOW_PATH.split('\\').join('/')}, which runs
             'flare-redact --scan' on every pull request

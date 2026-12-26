@@ -60,6 +60,7 @@ pub mod crypto;
 mod engine;
 mod fold;
 mod keywords;
+mod known;
 pub mod ml;
 mod pack;
 mod transforms;

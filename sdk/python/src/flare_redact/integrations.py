@@ -165,8 +165,16 @@ def _per_call_overrides(overrides: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _redact_fields(kwargs: Dict[str, Any], vault: Vault, *fields: str) -> None:
+    """Redact the request fields that carry user data, in one call: a value found in one is hidden in all."""
+    kwargs.update(vault.redact({name: kwargs[name] for name in fields if kwargs.get(name) is not None}))
+
+
 def wrap_openai(client: Any, options: Union[Options, Mapping[str, Any], None] = None, **overrides: Any) -> Any:
     """Redact prompts and restore replies for an OpenAI-compatible client.
+
+    The messages are covered, and so are ``user``, ``safety_identifier`` and
+    ``metadata``, which often hold the email address of the end user.
 
     Mutates and returns ``client``. Wrapping twice is a no-op, so this is safe to
     call from library code that cannot know whether the caller already did.
@@ -182,8 +190,7 @@ def wrap_openai(client: Any, options: Union[Options, Mapping[str, Any], None] = 
 
     def create(*args: Any, **kwargs: Any) -> Any:
         vault = Vault(options, **overrides)
-        if "messages" in kwargs:
-            kwargs["messages"] = vault.redact(kwargs["messages"])
+        _redact_fields(kwargs, vault, "messages", "user", "safety_identifier", "metadata")
         result = original(*args, **kwargs)
         if kwargs.get("stream"):
             return _restore_stream(result, vault, _openai_fields(requests_json_output(kwargs)))
@@ -196,6 +203,8 @@ def wrap_openai(client: Any, options: Union[Options, Mapping[str, Any], None] = 
 
 def wrap_anthropic(client: Any, options: Union[Options, Mapping[str, Any], None] = None, **overrides: Any) -> Any:
     """Redact prompts and restore replies for an Anthropic-compatible client.
+
+    The messages, the ``system`` prompt and ``metadata`` are covered.
 
     Mutates and returns ``client``. Wrapping twice is a no-op.
     """
@@ -210,10 +219,7 @@ def wrap_anthropic(client: Any, options: Union[Options, Mapping[str, Any], None]
 
     def create(*args: Any, **kwargs: Any) -> Any:
         vault = Vault(options, **overrides)
-        if "messages" in kwargs:
-            kwargs["messages"] = vault.redact(kwargs["messages"])
-        if "system" in kwargs:
-            kwargs["system"] = vault.redact(kwargs["system"])
+        _redact_fields(kwargs, vault, "messages", "system", "metadata")
         result = original(*args, **kwargs)
         if kwargs.get("stream"):
             return _restore_stream(result, vault, _anthropic_fields(requests_json_output(kwargs)))

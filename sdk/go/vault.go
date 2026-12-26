@@ -43,6 +43,11 @@ type VaultOptions struct {
 // Vault is a reversible redactor. The same value always maps to the same
 // placeholder within one vault, so references survive a round trip: "email the
 // address in message 1" still resolves after redaction.
+//
+// A value the vault holds is also hidden where no detector would recognise it:
+// after "password: hunter2xyz", a later "I set it to hunter2xyz" is covered as
+// well. That takes an exact match of 8 characters or more, or of 6 or 7 that are
+// not all letters. Numbers and member names stay as they are.
 type Vault struct {
 	policy *Policy
 	format func(detectorID string, index int) string
@@ -52,7 +57,14 @@ type Vault struct {
 	byPlaceholder map[string]string
 	order         []string
 	counts        map[string]int
+	known         knownValues
+	sizes         placeholderSizes
 }
+
+// fixedWords are members in which the APIs of model providers read a fixed word.
+// A password that is such a word ("assistant", "required") must not replace it, or
+// the provider rejects the request (SPEC section 11).
+var fixedWords = map[string]bool{"role": true, "type": true, "status": true, "tool_choice": true, "truncation": true}
 
 func opaquePlaceholder(detectorID string, _ int) string {
 	buf := make([]byte, 12)
@@ -93,10 +105,31 @@ func NewVaultWithPolicy(policy *Policy, vaultOptions VaultOptions) *Vault {
 		byValue:       map[string]string{},
 		byPlaceholder: map[string]string{},
 		counts:        map[string]int{},
+		known:         newKnownValues(),
+		sizes:         placeholderSizes{lengths: map[byte][]int{}},
 	}
 }
 
-func (v *Vault) mint(value, detectorID string) (string, error) {
+// mint returns what a captured value becomes. Text that went through this vault
+// before can hold its placeholders: those stay, and only what stands around them
+// is stored. The value is split before anything of it is stored, so a placeholder
+// minted here is not taken for text that reads like it.
+func (v *Vault) mint(captured, detectorID string) (string, error) {
+	parts := v.sizes.split(captured, v.byPlaceholder)
+	for i := 0; i < len(parts); i += 2 {
+		if parts[i] == "" && len(parts) > 1 {
+			continue
+		}
+		placeholder, err := v.mintPart(parts[i], detectorID)
+		if err != nil {
+			return "", err
+		}
+		parts[i] = placeholder
+	}
+	return strings.Join(parts, ""), nil
+}
+
+func (v *Vault) mintPart(value, detectorID string) (string, error) {
 	if existing, ok := v.byValue[value]; ok {
 		return existing, nil
 	}
@@ -108,6 +141,8 @@ func (v *Vault) mint(value, detectorID string) (string, error) {
 	v.byValue[value] = placeholder
 	v.byPlaceholder[placeholder] = value
 	v.order = append(v.order, placeholder)
+	v.known.add(placeholder, value)
+	v.sizes.add(placeholder)
 	return placeholder, nil
 }
 
@@ -115,7 +150,17 @@ func (v *Vault) mint(value, detectorID string) (string, error) {
 func (v *Vault) RedactString(text string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.redactStringLocked(text)
+	out, err := v.redactStringLocked(text)
+	if err != nil {
+		return "", err
+	}
+	return v.hideKnownLocked(out), nil
+}
+
+// hideKnownLocked replaces the values the vault holds, also those found later in
+// the same input. It looks for nothing new.
+func (v *Vault) hideKnownLocked(text string) string {
+	return v.known.hide(text)
 }
 
 func (v *Vault) redactStringLocked(text string) (string, error) {
@@ -160,7 +205,21 @@ func (v *Vault) redactStringLocked(text string) (string, error) {
 func (v *Vault) Redact(value any) (any, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.redactValue(value, 0, false)
+	out, err := v.redactValue(value, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	if !v.known.searched {
+		return out, nil
+	}
+	return mapStrings(out, v.hideKnownLocked, v.staysLocked, 0), nil
+}
+
+// staysLocked says whether the string directly under a member is a fixed word
+// that the known values leave alone.
+func (v *Vault) staysLocked(key, text string) bool {
+	_, held := v.byValue[text]
+	return held && fixedWords[key]
 }
 
 // redactValue walks value as Policy.redactValue does, minting a placeholder
@@ -267,7 +326,7 @@ func (v *Vault) RestoreString(text string) string {
 // a JSON object or array gets the originals JSON-escaped.
 func (v *Vault) Restore(value any) any {
 	restore := BuildJSONAwareRestorer(v.Entries())
-	return mapStrings(value, restore, 0)
+	return mapStrings(value, restore, nil, 0)
 }
 
 // Stream returns a restorer for streamed output, safe across chunk boundaries.
@@ -281,7 +340,9 @@ func (v *Vault) StreamJSON() *StreamRestorer {
 	return NewJSONStreamRestorer(v.Entries())
 }
 
-func mapStrings(value any, transform func(string) string, depth int) any {
+// mapStrings transforms every string in value, except those directly under a
+// member for which leaves, if there is one, says so.
+func mapStrings(value any, transform func(string) string, leaves func(key, text string) bool, depth int) any {
 	if depth > maxDepth {
 		return value
 	}
@@ -291,19 +352,27 @@ func mapStrings(value any, transform func(string) string, depth int) any {
 	case map[string]any:
 		out := make(map[string]any, len(typed))
 		for key, entry := range typed {
-			out[key] = mapStrings(entry, transform, depth+1)
+			if text, ok := entry.(string); ok && leaves != nil && leaves(key, text) {
+				out[key] = text
+				continue
+			}
+			out[key] = mapStrings(entry, transform, leaves, depth+1)
 		}
 		return out
 	case map[string]string:
 		out := make(map[string]string, len(typed))
 		for key, entry := range typed {
+			if leaves != nil && leaves(key, entry) {
+				out[key] = entry
+				continue
+			}
 			out[key] = transform(entry)
 		}
 		return out
 	case []any:
 		out := make([]any, len(typed))
 		for i, entry := range typed {
-			out[i] = mapStrings(entry, transform, depth+1)
+			out[i] = mapStrings(entry, transform, leaves, depth+1)
 		}
 		return out
 	case []string:

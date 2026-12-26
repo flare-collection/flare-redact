@@ -58,17 +58,36 @@ namespace FlareRedact
     /// references survive the round trip.
     /// </summary>
     /// <remarks>
+    /// A value the vault holds is also hidden where no detector would recognise it: after
+    /// <c>password: hunter2xyz</c>, a later <c>I set it to hunter2xyz</c> is covered as well. That
+    /// takes an exact match of 8 characters or more, or of 6 or 7 that are not all letters. Numbers
+    /// and dictionary keys stay as they are.
+    ///
     /// A vault is thread-safe. It holds the originals in memory: keep it for one conversation (see
     /// <see cref="Session"/>) and let it go.
     /// </remarks>
     public sealed class Vault
     {
+        /// <summary>
+        /// Dictionary keys under which the APIs of model providers read a fixed word. A password that
+        /// is such a word (<c>assistant</c>, <c>required</c>) must not replace it, or the provider
+        /// rejects the request (SPEC section 11).
+        /// </summary>
+        private static readonly HashSet<string> FixedWords =
+            new HashSet<string>(StringComparer.Ordinal) { "role", "type", "status", "tool_choice", "truncation" };
+
         private readonly object _lock = new object();
         private readonly VaultOptions _vaultOptions;
         private readonly Dictionary<string, string> _byValue = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _byPlaceholder = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly List<KeyValuePair<string, string>> _entries = new List<KeyValuePair<string, string>>();
         private readonly Dictionary<string, int> _counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly KnownValues _known = new KnownValues();
+
+        // How long the placeholders are, longest first, by the character they start with, and the
+        // characters they end with: enough to skip nearly every other text.
+        private readonly Dictionary<char, SortedSet<int>> _lengths = new Dictionary<char, SortedSet<int>>();
+        private readonly HashSet<char> _ends = new HashSet<char>();
 
         internal Vault(Policy policy, VaultOptions vaultOptions)
         {
@@ -83,7 +102,62 @@ namespace FlareRedact
         /// <summary>The policy this vault redacts with.</summary>
         public Policy Policy { get; }
 
-        private string Mint(string value, string detectorId)
+        /// <summary>
+        /// What a captured value becomes. Text that went through this vault before can hold its
+        /// placeholders: those stay, and only what stands around them is stored. The value is split
+        /// before anything of it is stored, so a placeholder minted here is not taken for text that
+        /// reads like it.
+        /// </summary>
+        private string Mint(string captured, string detectorId)
+        {
+            List<string> parts = SplitAtPlaceholders(captured);
+            if (parts.Count == 1) return MintPart(captured, detectorId);
+            for (int i = 0; i < parts.Count; i += 2)
+            {
+                if (parts[i].Length > 0) parts[i] = MintPart(parts[i], detectorId);
+            }
+            return string.Concat(parts);
+        }
+
+        /// <summary>Every second part, from the second on, is a placeholder; the parts around them can be empty.</summary>
+        private List<string> SplitAtPlaceholders(string text)
+        {
+            var parts = new List<string>();
+            int cursor = 0;
+            int at = 0;
+            while (at < text.Length)
+            {
+                int length = PlaceholderAt(text, at);
+                if (length == 0)
+                {
+                    at++;
+                    continue;
+                }
+                parts.Add(text.Substring(cursor, at - cursor));
+                parts.Add(text.Substring(at, length));
+                at += length;
+                cursor = at;
+            }
+            parts.Add(text.Substring(cursor));
+            return parts;
+        }
+
+        /// <summary>The length of the longest placeholder that stands at a position, or 0.</summary>
+        private int PlaceholderAt(string text, int at)
+        {
+            if (!_lengths.TryGetValue(text[at], out SortedSet<int>? lengths)) return 0;
+            foreach (int length in lengths)
+            {
+                if (at + length <= text.Length && _ends.Contains(text[at + length - 1])
+                    && _byPlaceholder.ContainsKey(text.Substring(at, length)))
+                {
+                    return length;
+                }
+            }
+            return 0;
+        }
+
+        private string MintPart(string value, string detectorId)
         {
             if (_byValue.TryGetValue(value, out string? existing)) return existing;
             int index = _counts.TryGetValue(detectorId, out int count) ? count + 1 : 1;
@@ -96,6 +170,16 @@ namespace FlareRedact
             _byValue[value] = placeholder;
             _byPlaceholder[placeholder] = value;
             _entries.Add(new KeyValuePair<string, string>(placeholder, value));
+            _known.Add(placeholder, value);
+            if (placeholder.Length > 0)
+            {
+                if (!_lengths.TryGetValue(placeholder[0], out SortedSet<int>? lengths))
+                {
+                    _lengths[placeholder[0]] = lengths = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a)));
+                }
+                lengths.Add(placeholder.Length);
+                _ends.Add(placeholder[placeholder.Length - 1]);
+            }
             return placeholder;
         }
 
@@ -107,7 +191,8 @@ namespace FlareRedact
         public string RedactString(string text)
         {
             if (text == null) throw new ArgumentNullException(nameof(text));
-            lock (_lock) return RedactStringLocked(text);
+            // The second scan hides the values the vault holds, also those found later in the text.
+            lock (_lock) return _known.Hide(RedactStringLocked(text));
         }
 
         private string RedactStringLocked(string text)
@@ -136,8 +221,11 @@ namespace FlareRedact
         {
             lock (_lock)
             {
-                return new Policy.Walker(RedactStringLocked, Policy.IsSensitiveKey,
+                object? output = new Policy.Walker(RedactStringLocked, Policy.IsSensitiveKey,
                     text => Policy.Allows(text) ? null : Mint(text, Detector.SensitiveKey.Id)).Walk(value, 0);
+                if (!_known.IsSearched) return output;
+                return new Policy.Walker(_known.Hide,
+                    leaves: (key, text) => FixedWords.Contains(key) && _byValue.ContainsKey(text)).Walk(output, 0);
             }
         }
 

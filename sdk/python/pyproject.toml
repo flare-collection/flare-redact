@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flare-redact"
-version = "1.17.1"
+version = "1.18.0"
 description = "Zero-dependency secret and PII redaction for Python — logs, prompts, HTTP, and any data structure."
 readme = "README.md"
 license = { text = "MIT" }
@@ -13,7 +13,7 @@ authors = [{ name = "Umud Hasanli" }]
 keywords = [
   "redact", "redaction", "secrets", "secret-detection", "pii", "pii-redaction",
   "masking", "anonymization", "pseudonymization", "gdpr", "pci-dss", "dlp",
-  "logging", "llm", "ai-privacy", "prompt", "compliance", "security",
+  "logging", "llm", "langchain", "ai-privacy", "prompt", "compliance", "security",
 ]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
@@ -34,6 +34,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = []
+
+[project.optional-dependencies]
+langchain = ["langchain>=1.0"]
 
 [project.urls]
 Homepage = "https://flare-collection.github.io/flare-redact/"

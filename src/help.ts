@@ -356,6 +356,7 @@ Adapters live behind subpath imports, so you pay for what you import:
   flare-redact/http        flare-redact/fetch        HTTP layers
   flare-redact/llm         flare-redact/session      prompts and conversations
   flare-redact/ai-sdk      one middleware for every Vercel AI SDK provider
+  flare-redact/langchain   an agent middleware for LangChain createAgent
   flare-redact/tool        MCP and multi-tool agent boundaries
   flare-redact/agent       provenance, path and budget enforcement for agents
   flare-redact/stream      flare-redact/csv          streams and tabular data
@@ -393,10 +394,10 @@ the first release after 1.9.1. Until it lands, or to pin a tag, install them
 from the repository:
 
   Python  pip install "flare-redact @ \\
-            git+https://github.com/flare-collection/flare-redact@v1.17.1#subdirectory=sdk/python"
+            git+https://github.com/flare-collection/flare-redact@v1.18.0#subdirectory=sdk/python"
 
   Rust    flare-redact = { git = "https://github.com/flare-collection/flare-redact", \\
-                           tag = "v1.17.1" }
+                           tag = "v1.18.0" }
 
 They are not ports that drift. All six implement FRS-1, the specification in
 spec/SPEC.md, and all six run the same conformance corpus in spec/conformance/

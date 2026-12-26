@@ -26,7 +26,7 @@ import { readFileSync } from 'node:fs';
 
 import { AgentFlowBlockedError, createAgentFlow } from '../agent.js';
 import { presetTags, RedactionLimitError } from '../engine.js';
-import { VaultFullError } from '../vault.js';
+import { VaultFullError, hideKnown } from '../vault.js';
 import {
   compilePolicy,
   createVault,
@@ -589,6 +589,7 @@ export function createGateway(config: GatewayConfig): Gateway {
         contentType,
         nonJson: route.request.nonJson,
         redact: vault ? <T>(value: T) => vault.redact(value) : <T>(value: T) => policy.redact(value),
+        ...(vault && { hide: <T>(value: T) => hideKnown(vault, value) }),
         ...(runtime.paths ? { paths: runtime.paths } : {}),
       });
       requestJson = result.json;

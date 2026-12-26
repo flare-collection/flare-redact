@@ -1,6 +1,6 @@
 {
   "name": "flare-redact",
-  "version": "1.17.1",
+  "version": "1.18.0",
   "description": "Node.js and TypeScript redaction library: keep secrets and PII out of logs, Sentry, LLM prompts and commits. Reads values, not field names. Zero dependencies.",
   "type": "module",
   "sideEffects": [
@@ -61,6 +61,16 @@
       "require": {
         "types": "./dist/cjs/ai-sdk.d.ts",
         "default": "./dist/cjs/ai-sdk.js"
+      }
+    },
+    "./langchain": {
+      "import": {
+        "types": "./dist/langchain.d.ts",
+        "default": "./dist/langchain.js"
+      },
+      "require": {
+        "types": "./dist/cjs/langchain.d.ts",
+        "default": "./dist/cjs/langchain.js"
       }
     },
     "./ml": {
@@ -350,6 +360,7 @@
     "anthropic",
     "vercel-ai-sdk",
     "ai-sdk",
+    "langchain",
     "chatgpt",
     "claude",
     "prompt",
