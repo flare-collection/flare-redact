@@ -17,7 +17,7 @@ repository:
 
 ```toml
 [dependencies]
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.17.0" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.17.1" }
 ```
 
 ```rust

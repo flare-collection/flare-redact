@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.17.1 (2026-12-26)
+
+### Nano (XNO) wallet addresses
+
+`enable: ['crypto']` now also finds Nano addresses, next to Bitcoin and
+Ethereum: `pay nano_3t6k...ohr3 now` becomes `pay nano_3*** now`. The older
+`xrb_` prefix is covered too. The detector is `nano_address`; like the other two
+it is off by default, so nothing changes unless you enable `crypto`. All six
+engines have it, which makes 157 detectors. Contributed by dhyabi2.
+
+### Build
+
+- The Rust crate is clean under clippy in Rust 1.101.
+- CI runs the macOS suite on the Intel image, because arm64 runners often never
+  started and held releases back.
+
 ## 1.17.0 (2026-12-22)
 
 ### OpenTelemetry: `flare-redact/otel`
