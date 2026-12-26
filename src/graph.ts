@@ -44,7 +44,12 @@ export interface SensitiveRule {
   matches(key: string): boolean;
   /** The replacement for a sensitive value's text, or undefined when the allowlist keeps it. */
   replace(text: string): string | undefined;
+  /** Whether the string `text` directly under the member `key` stays as it is. */
+  leaves?(key: string, text: string): boolean;
 }
+
+const isLeft = (rule: SensitiveRule | undefined, key: unknown, value: unknown): boolean =>
+  rule?.leaves !== undefined && typeof key === 'string' && typeof value === 'string' && rule.leaves(key, value);
 
 /** The text a sensitive number stands for: ECMAScript Number::toString (or the bigint digits). */
 export function numberText(value: number | bigint): string {
@@ -307,7 +312,7 @@ export function mapGraph(
       cache.set(value, out);
       for (const [key, entry] of value) {
         const sensitive = hot || (typeof key === 'string' && rule !== undefined && rule.matches(key));
-        out.set(walk(key, false, depth + 1), walk(entry, sensitive, depth + 1));
+        out.set(walk(key, false, depth + 1), isLeft(rule, key, entry) ? entry : walk(entry, sensitive, depth + 1));
       }
       return out;
     }
@@ -360,7 +365,7 @@ function copyEnumerable(
   const plain = proto === Object.prototype || proto === null;
   for (const [key, descriptor] of ownDataProperties(source, skipIndices)) {
     const raw = descriptor.value as unknown;
-    const next = walk(raw, hot || (typeof key === 'string' && rule !== undefined && rule.matches(key)), depth);
+    const next = isLeft(rule, key, raw) ? raw : walk(raw, hot || (typeof key === 'string' && rule !== undefined && rule.matches(key)), depth);
     if (plain && key !== '__proto__' && descriptor.writable && descriptor.configurable) {
       (target as Record<PropertyKey, unknown>)[key] = next;
     } else {

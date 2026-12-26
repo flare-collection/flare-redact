@@ -153,6 +153,191 @@ fn vault_round_trip() {
     assert_eq!(vault.len(), 1);
 }
 
+fn readable_vault() -> Vault {
+    Vault::new(Options::new()).unwrap().style(PlaceholderStyle::Readable)
+}
+
+fn store(vault: &mut Vault, secrets: &[&str]) {
+    for secret in secrets {
+        vault.redact(&json!({ "password": secret })).unwrap();
+    }
+}
+
+#[test]
+fn a_vault_hides_known_values() {
+    let mut vault = readable_vault();
+    vault.redact_str("my password: hunter2xyz").unwrap();
+    assert_eq!(vault.redact_str("I set it to hunter2xyz.").unwrap(), "I set it to [GENERIC_ASSIGNMENT_1].");
+
+    // Found later in the same input: in one text, and in a structure.
+    let mut vault = readable_vault();
+    let text = "is Tr0ub4dor-9 still valid? password: Tr0ub4dor-9";
+    let redacted = vault.redact_str(text).unwrap();
+    assert_eq!(redacted, "is [GENERIC_ASSIGNMENT_1] still valid? password: [GENERIC_ASSIGNMENT_1]");
+    assert_eq!(vault.restore_str(&redacted), text);
+    assert_eq!(
+        readable_vault().redact(&json!({ "notes": ["use blue-horse-42"], "password": "blue-horse-42" })).unwrap(),
+        json!({ "notes": ["use [SENSITIVE_KEY_1]"], "password": "[SENSITIVE_KEY_1]" })
+    );
+}
+
+#[test]
+fn known_values_need_free_edges() {
+    let own = "[SENSITIVE_KEY_1]";
+    let cases = [
+        ("hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz".to_string()),
+        ("hunter2xyz", "éhunter2xyz hunter2xyz로 设为hunter2xyz了", format!("é{own} {own}로 设为{own}了")),
+        ("hunter2xyz", "hunter2xyz\u{301} 𝐀hunter2xyz hunter2xyz𝟙", format!("{own}\u{301} 𝐀{own} {own}𝟙")),
+        ("hunter2xyz", "😀hunter2xyz😀 «hunter2xyz»", format!("😀{own}😀 «{own}»")),
+        ("😀😀😀😀😀😀", "a😀😀😀😀😀😀b 😀😀😀😀😀", format!("a{own}b 😀😀😀😀😀")),
+        ("пароль", "пароль", "пароль".to_string()),
+        ("пароль1", "пароль1", own.to_string()),
+        ("hunter2xyz", r#"{"m":"a:\nhunter2xyz\\nhunter2xyz"}"#, format!(r#"{{"m":"a:\n{own}\\nhunter2xyz"}}"#)),
+        ("nhunter2xyz", r#"{"m":"a:\nhunter2xyz"}"#, r#"{"m":"a:\nhunter2xyz"}"#.to_string()),
+        ("nhunter2xyz", r"DOMAIN\nhunter2xyz", format!(r"DOMAIN\{own}")),
+        (
+            "48291377",
+            r#"{"n":48291377,"f":[0.48291377],"s":"\"48291377"}"#,
+            format!(r#"{{"n":48291377,"f":[0.48291377],"s":"\"{own}"}}"#),
+        ),
+    ];
+    for (secret, text, want) in cases {
+        let mut vault = readable_vault();
+        store(&mut vault, &[secret]);
+        assert_eq!(vault.redact_str(text).unwrap(), want, "{secret:?}");
+    }
+}
+
+#[test]
+fn the_longest_known_value_wins_in_any_order() {
+    let mut secrets = ["-blue-horse", "-blue-horse-4", "-blue-horse-42x", "-blue-house", "-blue-"];
+    for _ in 0..secrets.len() {
+        secrets.rotate_left(1);
+        let mut vault = readable_vault();
+        store(&mut vault, &secrets);
+        let name = |secret| format!("[SENSITIVE_KEY_{}]", secrets.iter().position(|own| *own == secret).unwrap() + 1);
+        // The two longer values do not end at a word boundary in the first one.
+        let want = format!("{}-42 {} {}hose", name("-blue-horse"), name("-blue-horse-42x"), name("-blue-"));
+        assert_eq!(vault.redact_str("-blue-horse-42 -blue-horse-42x -blue-hose").unwrap(), want, "{secrets:?}");
+    }
+}
+
+#[test]
+fn known_values_have_a_length_limit() {
+    for ch in ["a", "é", "😀"] {
+        let (longest, too_long) = (ch.repeat(8191) + "1", ch.repeat(8192) + "2");
+        let mut vault = readable_vault();
+        store(&mut vault, &[&longest, &too_long]);
+        assert!(vault.redact_str(&format!("- {longest} -")).unwrap() == "- [SENSITIVE_KEY_1] -", "8192 of {ch}");
+        let text = format!("- {too_long} -");
+        assert!(vault.redact_str(&text).unwrap() == text, "8193 of {ch}");
+    }
+}
+
+#[test]
+fn a_vault_leaves_its_placeholders_alone() {
+    let mut vault = readable_vault();
+    let text = "my password: hunter2xyz";
+    let once = vault.redact_str(text).unwrap();
+    assert_eq!(vault.redact_str(&once).unwrap(), once);
+    let twice = vault.redact(&json!({ "password": "[GENERIC_ASSIGNMENT_1]" })).unwrap();
+    assert_eq!(vault.restore(&twice), json!({ "password": "hunter2xyz" }));
+    assert_eq!(vault.restore_str(&once), text);
+    assert_eq!(vault.len(), 1);
+}
+
+/// A placeholder inside a captured value stays, also when it was minted earlier in
+/// the same input, and only the text around it is stored.
+#[test]
+fn placeholders_inside_a_new_value_stay() {
+    let mut vault = readable_vault();
+    let out = vault.redact_str("password: hunter2xyz\npassword: [GENERIC_ASSIGNMENT_1]-x9").unwrap();
+    assert_eq!(out, "password: [GENERIC_ASSIGNMENT_1]\npassword: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_2]");
+    assert_eq!(vault.restore_str(&out), "password: hunter2xyz\npassword: hunter2xyz-x9");
+
+    // The value is split before its parts are stored: the second part reads like
+    // the placeholder that the first one gets.
+    let mut vault = readable_vault();
+    store(&mut vault, &["hunter2xyz"]);
+    let out = vault
+        .redact(&json!({ "password": "é[SENSITIVE_KEY_1]y[SENSITIVE_KEY_2]z[SENSITIVE_KEY_1]" }))
+        .unwrap();
+    assert_eq!(out["password"], "[SENSITIVE_KEY_2][SENSITIVE_KEY_1][SENSITIVE_KEY_3][SENSITIVE_KEY_1]");
+    assert_eq!(vault.restore(&out)["password"], "éhunter2xyzy[SENSITIVE_KEY_2]zhunter2xyz");
+}
+
+#[test]
+fn fixed_words_stay() {
+    let mut vault = readable_vault();
+    store(&mut vault, &["assistant"]);
+    let input = json!([
+        { "role": "assistant", "Role": "assistant", "type": ["assistant"], "status": "an assistant" },
+        { "tool_choice": "assistant", "truncation": "assistant", "name": "assistant" },
+    ]);
+    let own = "[SENSITIVE_KEY_1]";
+    let want = json!([
+        { "role": "assistant", "Role": own, "type": [own], "status": format!("an {own}") },
+        { "tool_choice": "assistant", "truncation": "assistant", "name": own },
+    ]);
+    assert_eq!(vault.redact(&input).unwrap(), want);
+}
+
+#[test]
+fn many_known_values_stay_fast() {
+    let mut vault = readable_vault();
+    for i in 0..5000 {
+        store(&mut vault, &[&format!("customer-{i:06}")]);
+    }
+    let line = "customer-004999 met customer-x99999 ";
+    let lines = (1 << 20) / line.len();
+    let start = std::time::Instant::now();
+    let out = vault.redact_str(&line.repeat(lines)).unwrap();
+    let elapsed = start.elapsed();
+    assert!(out == "[SENSITIVE_KEY_5000] met customer-x99999 ".repeat(lines));
+    println!("5,000 values over 1 MB: {elapsed:?}");
+    assert!(elapsed.as_secs() < 30, "5,000 values over 1 MB took {elapsed:?}");
+}
+
+/// From the moment the placeholder is minted, the text is the placeholder.
+#[test]
+fn an_original_can_read_like_a_later_placeholder() {
+    let mut vault = readable_vault();
+    store(&mut vault, &["[SENSITIVE_KEY_2]"]);
+    assert_eq!(vault.redact_str("see [SENSITIVE_KEY_2] now").unwrap(), "see [SENSITIVE_KEY_1] now");
+    store(&mut vault, &["other-value"]);
+    assert_eq!(vault.redact_str("see [SENSITIVE_KEY_2] now").unwrap(), "see [SENSITIVE_KEY_2] now");
+}
+
+/// Each value is a start of the next, and none of them may be cut out of the text.
+#[test]
+fn nested_known_values_stay_fast() {
+    let mut vault = Vault::new(Options::new().only(["email"])).unwrap();
+    for i in 0..1000 {
+        store(&mut vault, &["1".repeat(7 + i).as_str()]);
+    }
+    let text = "1".repeat(1 << 18);
+    let start = std::time::Instant::now();
+    assert!(vault.redact_str(&text).unwrap() == text);
+    let elapsed = start.elapsed();
+    println!("1,000 nested values over 256 KB: {elapsed:?}");
+    assert!(elapsed.as_secs() < 30, "1,000 nested values over 256 KB took {elapsed:?}");
+}
+
+/// Every value of the second call is a start of all those of the first.
+#[test]
+fn storing_nested_values_stays_fast() {
+    let mut vault = readable_vault();
+    let start = std::time::Instant::now();
+    for shortest in [1004, 4] {
+        let secrets: Vec<String> = (shortest..shortest + 1000).map(|count| "a!".repeat(count)).collect();
+        vault.redact(&json!({ "password": secrets })).unwrap();
+    }
+    let elapsed = start.elapsed();
+    println!("two calls with 1,000 nested values: {elapsed:?}");
+    assert!(elapsed.as_secs() < 30, "two calls with 1,000 nested values took {elapsed:?}");
+    assert_eq!(vault.redact_str(&"a!".repeat(1500)).unwrap(), "[SENSITIVE_KEY_497]");
+}
+
 #[test]
 fn stream_restores_across_chunks() {
     let mut vault = Vault::new(Options::new()).unwrap().style(PlaceholderStyle::Readable);

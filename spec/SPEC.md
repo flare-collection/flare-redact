@@ -601,10 +601,55 @@ model without sending the data" work.
   and the vault stores only the secret. `GITHUB_TOKEN=ghp_…` becomes
   `GITHUB_TOKEN=[FR_GENERIC_ASSIGNMENT_…]`, so a model still sees which variable
   holds a value, and the placeholder alone restores to the value alone.
+- Text that went through the vault before can hold its placeholders. Those in a
+  captured value stay where they are: from left to right, the longest one the
+  vault holds at that moment where several match at one position. Each piece
+  before, between and after them that is not empty is then looked up and stored on
+  its own and gets a placeholder of its own, so `[X_1]-x9` becomes `[X_1][X_2]`. Nothing
+  stored is longer than the input, and text redacted twice needs one restore.
+- A value the vault holds is also hidden where no detector recognises it, by the
+  rule for known values below.
 - Restoration replaces the longest placeholders first, so a placeholder that is a
   prefix of another cannot clobber it.
 - A generator that mints a duplicate placeholder for two different values is an
   error; silently merging them would restore the wrong secret.
+
+**Known values.** Many detectors need the text around a value: `password:
+hunter2xyz` is a secret, `hunter2xyz` on its own is not. So once the detectors,
+sensitive keys and paths have run over the whole input of a `redact` call, the
+vault goes over every string of the result again and replaces each occurrence of
+an original it holds with that original's placeholder. That covers originals
+stored by earlier calls and originals found later in the same input.
+
+- An original is searched for when it has at least 8 characters (code points), or
+  6 or 7 that are not all letters or combining marks (general categories L and M).
+  Shorter values and short plain words turn up in ordinary text. An original of
+  more than 8,192 characters is not searched for, which bounds the work.
+- The match is exact and case-sensitive. Where the original starts with a word
+  character (here only `A` to `Z`, `a` to `z`, `0` to `9` and `_`), the character
+  before the occurrence is not one; where it ends with one, the character after
+  is not one. Other letters do not count, because many languages write a value
+  and their own words together: `hunter2xyz로`, `设为hunter2xyz了`.
+- Text before the occurrence that ends in an escape is never a word character,
+  in any string: `b`, `f`, `n`, `r` or `t` after a backslash, or `u` and four hex
+  digits after a backslash, that backslash preceded by an even number of further
+  backslashes. In JSON text `done:\nhunter2xyz` is a newline and `hunter2xyz`.
+- Each string is scanned left to right. At each position the longest placeholder
+  of the vault or searched original that matches there is taken, and the scan
+  resumes after it. A placeholder stays as it is, so text inside one is never
+  replaced.
+- In a string that is a JSON document (defined next), the JSON-escaped form of
+  each original is searched for in place of the original; the two edge tests
+  still look at the first and last character of the original itself. There an
+  occurrence never starts right after a backslash that begins an escape, so no
+  escape is cut in half, and it always lies inside a string literal, so a number
+  stays a number and the document stays valid. Other spellings of the same text,
+  such as `\/` or a letter written as `\uXXXX`, are not looked for.
+- The strings visited are those of [§10](#10-structured-data): member names,
+  numbers and binary data stay as they are. So does a string directly under a
+  member named exactly `role`, `type`, `status`, `tool_choice` or `truncation`
+  when the whole string is an original the vault holds: model APIs read a fixed
+  word there, such as `assistant`, and reject a request with another one.
 
 **Restoring into JSON text.** Tool-call arguments and JSON-mode output are JSON
 held in a string, and a placeholder in valid JSON can only sit inside a string

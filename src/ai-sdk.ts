@@ -15,7 +15,7 @@
  * everything this touches.
  */
 
-import { buildRestore, buildStreamRestore, createVault, escapeEntriesForJson, perCallVaultOptions, type IncrementalRestorer, type Vault, type VaultOptions } from './vault.js';
+import { buildRestore, buildStreamRestore, createVault, escapeEntriesForJson, hideKnown, perCallVaultOptions, type IncrementalRestorer, type Vault, type VaultOptions } from './vault.js';
 import type { Session } from './session.js';
 
 export interface FlareRedactMiddlewareOptions extends VaultOptions {
@@ -61,7 +61,7 @@ const isJson = (text: string): boolean => {
   }
 };
 
-function redactPrompt(prompt: unknown, vault: Vault): unknown {
+function mapPrompt(prompt: unknown, redact: <T>(value: T) => T): unknown {
   if (!Array.isArray(prompt)) return prompt;
 
   // Every string that is not structural, one level down: the values of a tool
@@ -69,33 +69,33 @@ function redactPrompt(prompt: unknown, vault: Vault): unknown {
   // types this version does not know about yet.
   const redactLoose = (part: Obj): Obj => {
     const out: Obj = {};
-    for (const [key, value] of Object.entries(part)) out[key] = STRUCTURAL.has(key) ? value : vault.redact(value);
+    for (const [key, value] of Object.entries(part)) out[key] = STRUCTURAL.has(key) ? value : redact(value);
     return out;
   };
 
   const redactToolOutput = (output: unknown): unknown => {
-    if (!isObj(output)) return vault.redact(output);
+    if (!isObj(output)) return redact(output);
     if (output.type === 'content' && Array.isArray(output.value)) {
       return {
         ...output,
         value: output.value.map((item) =>
-          isObj(item) && item.type === 'text' && typeof item.text === 'string' ? { ...item, text: vault.redact(item.text) } : item),
+          isObj(item) && item.type === 'text' && typeof item.text === 'string' ? { ...item, text: redact(item.text) } : item),
       };
     }
     return redactLoose(output);
   };
 
   const redactPart = (part: unknown): unknown => {
-    if (typeof part === 'string') return vault.redact(part);
+    if (typeof part === 'string') return redact(part);
     if (!isObj(part)) return part;
     const type = part.type;
     if (typeof type === 'string' && PASS_THROUGH.has(type)) return part;
     switch (type) {
       case 'text':
       case 'reasoning':
-        return typeof part.text === 'string' ? { ...part, text: vault.redact(part.text) } : part;
+        return typeof part.text === 'string' ? { ...part, text: redact(part.text) } : part;
       case 'tool-call':
-        return { ...part, input: vault.redact(part.input) };
+        return { ...part, input: redact(part.input) };
       case 'tool-result':
         return 'output' in part ? { ...part, output: redactToolOutput(part.output) } : redactLoose(part);
       default:
@@ -106,10 +106,15 @@ function redactPrompt(prompt: unknown, vault: Vault): unknown {
   return prompt.map((message) => {
     if (!isObj(message)) return message;
     const { content } = message;
-    if (typeof content === 'string') return { ...message, content: vault.redact(content) };
+    if (typeof content === 'string') return { ...message, content: redact(content) };
     if (Array.isArray(content)) return { ...message, content: content.map(redactPart) };
     return message;
   });
+}
+
+/** A value found in one message is hidden in the messages before it too. */
+function redactPrompt(prompt: unknown, vault: Vault): unknown {
+  return mapPrompt(mapPrompt(prompt, (value) => vault.redact(value)), (value) => hideKnown(vault, value));
 }
 
 interface Restorers {

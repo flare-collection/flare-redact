@@ -264,3 +264,11 @@ test('wrapAnthropic sends a held tail before content_block_stop, not after messa
   assert.equal(types.at(-1), 'message_stop', 'nothing follows message_stop');
   assert.equal(types.filter((type) => type === 'content_block_delta').length, 2);
 });
+
+test('a value found in a later field is hidden in the earlier ones', async () => {
+  let sent;
+  const client = wrapOpenAI({ responses: { create: async (params) => ((sent = params), { output: [] }) } });
+  await client.responses.create({ input: 'use hunter2xyz', instructions: 'password: hunter2xyz', user: null });
+  assert.ok(!JSON.stringify(sent).includes('hunter2xyz'));
+  assert.equal(sent.user, null);
+});

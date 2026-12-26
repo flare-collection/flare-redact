@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.18.0 (2026-12-26)
+
+### LangChain agents, in Python and JavaScript
+
+One middleware for `create_agent` (Python, LangChain 1.0 or later) and
+`createAgent` (JavaScript, 1.2.29 or later). The model sees placeholders in the
+system prompt, the messages and the tool results. Tools run with the real
+arguments, and the agent state, structured output and message stream hold the
+real values, also when a placeholder is split across chunks. It covers every
+detector, secrets and API keys included.
+
+```python
+from flare_redact.langchain import FlareRedactMiddleware  # pip install "flare-redact[langchain]"
+agent = create_agent("openai:gpt-5", tools=[send_email], middleware=[FlareRedactMiddleware(enable=["pii"])])
+```
+
+```js
+import { flareRedactMiddleware } from 'flare-redact/langchain';
+const agent = createAgent({ model, tools, middleware: [flareRedactMiddleware({ enable: ['pii'] })] });
+```
+
+The [guide](docs/guide.md#langchain-agents) lists what it does not cover.
+
+### Leak fixed: a secret repeated without its context
+
+`my password: hunter2xyz` was hidden, but a later `I set it to hunter2xyz` in
+the same conversation went to the model in the clear, because only the first one
+looks like a password. A vault now also hides a value it holds where no detector
+recognises it, in the same call and in later ones. This covers `createVault`,
+sessions, the gateway, `wrapOpenAI`, `wrapAnthropic` and the AI SDK middleware,
+and the vaults of the Python, Go, Rust, Java and .NET engines. If you send
+conversations to a model through any of these, update. Exact matches are
+covered, of 8 characters or more, or of 6 or 7 that are not all letters. The
+[guide](docs/guide.md#reversible-redaction) lists the limits and
+[section 11 of the spec](spec/SPEC.md#11-vaults-and-reversible-redaction) has the
+exact rule.
+`createAgentFlow` keeps its own mappings per source and does not do this yet.
+
+### Fixed
+
+- Redacting text twice with one vault no longer hides the placeholder itself,
+  which made one `restore` give back a placeholder instead of the value. The
+  placeholders in a captured value stay, and only the text around them is hidden.
+- `wrapOpenAI` also redacts `safety_identifier`. The Python `wrap_openai` now
+  redacts `user`, `safety_identifier` and `metadata`, and `wrap_anthropic`
+  redacts `metadata`, as the JavaScript wrappers do.
+- Python: threads can share a `Vault`. Two calls at the same time could give two
+  values one placeholder.
+
 ## 1.17.1 (2026-12-26)
 
 ### Nano (XNO) wallet addresses

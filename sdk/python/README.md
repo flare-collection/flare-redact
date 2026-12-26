@@ -15,7 +15,7 @@ To run a commit that is not released yet, or to pin a tag, install from the
 repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.17.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.0#subdirectory=sdk/python"
 ```
 
 ```python
@@ -137,6 +137,30 @@ across client versions and adds nothing to your dependency tree. Wrapping the
 same client twice is a no-op. `wrap_anthropic` works the same way. Tool-call
 arguments, partial tool input and JSON-mode output are restored JSON-escaped,
 streamed or not, so they still parse.
+
+## LangChain agents
+
+```bash
+pip install "flare-redact[langchain]"
+```
+
+```python
+from langchain.agents import create_agent
+from flare_redact.langchain import FlareRedactMiddleware
+
+agent = create_agent(
+    "openai:gpt-5",
+    tools=[send_email],
+    middleware=[FlareRedactMiddleware(enable=["pii"])],
+)
+```
+
+The model sees placeholders in the system prompt, the messages and the tool
+results. Tools run with the real arguments, and the agent state, structured
+output and `stream_mode="messages"` hold the real values. List it first. A
+middleware that calls a model of its own, such as `SummarizationMiddleware` or
+`LLMToolEmulator`, is not covered. The [guide](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#langchain-agents)
+has the other limits, and how this differs from LangChain's `PIIMiddleware`.
 
 ## One policy, reused
 

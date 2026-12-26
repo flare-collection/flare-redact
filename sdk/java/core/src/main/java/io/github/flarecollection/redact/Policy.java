@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -481,6 +482,7 @@ public final class Policy {
         private final Function<String, String> onString;
         private final Predicate<String> isSensitiveKey;
         private final Function<String, String> onSensitive;
+        private final BiPredicate<String, String> leaves;
         private final IdentityHashMap<Object, Object> seen = new IdentityHashMap<>();
         private final IdentityHashMap<Object, Object> seenHot = new IdentityHashMap<>();
 
@@ -495,6 +497,18 @@ public final class Policy {
             this.onString = onString;
             this.isSensitiveKey = isSensitiveKey;
             this.onSensitive = onSensitive;
+            this.leaves = null;
+        }
+
+        /**
+         * @param onString what a string becomes
+         * @param leaves whether the string directly under a map key stays as it is
+         */
+        Walker(Function<String, String> onString, BiPredicate<String, String> leaves) {
+            this.onString = onString;
+            this.isSensitiveKey = null;
+            this.onSensitive = null;
+            this.leaves = leaves;
         }
 
         Object walk(Object value, int depth) {
@@ -529,6 +543,11 @@ public final class Policy {
                 cache.put(value, out);
                 for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
                     Object key = entry.getKey();
+                    if (leaves != null && key instanceof String && entry.getValue() instanceof String
+                            && leaves.test((String) key, (String) entry.getValue())) {
+                        out.put(key, entry.getValue());
+                        continue;
+                    }
                     boolean sensitive = hot || key instanceof String && isSensitiveKey != null
                         && isSensitiveKey.test((String) key);
                     out.put(key, walk(entry.getValue(), depth + 1, sensitive));

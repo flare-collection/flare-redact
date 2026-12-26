@@ -7,14 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 
 class EngineTest {
@@ -233,6 +238,209 @@ class EngineTest {
         }
         Policy label = Policy.compile(RedactOptions.builder().mode(Mode.LABEL).build());
         assertEquals("DB_PASSWORD=[REDACTED:generic_assignment]", label.redactString("DB_PASSWORD=hunter2hunter2"));
+    }
+
+    private static Vault readableVault(String... secrets) {
+        Vault vault = Vault.create(RedactOptions.defaults(), VaultOptions.readablePlaceholders());
+        for (String secret : secrets) {
+            vault.redact(Collections.singletonMap("password", secret));
+        }
+        return vault;
+    }
+
+    @Test
+    void vaultHidesKnownValues() {
+        Vault vault = readableVault();
+        vault.redactString("my password: hunter2xyz");
+        assertEquals("I set it to [GENERIC_ASSIGNMENT_1].", vault.redactString("I set it to hunter2xyz."));
+
+        // Found later in the same input: in one text, and in a structure.
+        vault = readableVault();
+        String text = "is Tr0ub4dor-9 still valid? password: Tr0ub4dor-9";
+        String redacted = vault.redactString(text);
+        assertEquals("is [GENERIC_ASSIGNMENT_1] still valid? password: [GENERIC_ASSIGNMENT_1]", redacted);
+        assertEquals(text, vault.restoreString(redacted));
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("notes", Arrays.asList("use blue-horse-42", 7));
+        input.put("tags", new String[] {"blue-horse-42"});
+        input.put("password", "blue-horse-42");
+        Map<?, ?> out = (Map<?, ?>) readableVault().redact(input);
+        assertEquals(Arrays.asList("use [SENSITIVE_KEY_1]", 7), out.get("notes"));
+        assertArrayEquals(new String[] {"[SENSITIVE_KEY_1]"}, (String[]) out.get("tags"));
+        assertEquals("[SENSITIVE_KEY_1]", out.get("password"));
+    }
+
+    @Test
+    void knownValuesNeedFreeEdges() {
+        String own = "[SENSITIVE_KEY_1]";
+        String letter = new String(Character.toChars(0x1D400));
+        String digit = new String(Character.toChars(0x1D7D9));
+        String[][] cases = {
+            {"hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz"},
+            {"hunter2xyz", "\u00e9hunter2xyz hunter2xyz\ub85c \u8bbe\u4e3ahunter2xyz\u4e86",
+                "\u00e9" + own + " " + own + "\ub85c \u8bbe\u4e3a" + own + "\u4e86"},
+            {"hunter2xyz", "hunter2xyz\u0301 " + letter + "hunter2xyz hunter2xyz" + digit,
+                own + "\u0301 " + letter + own + " " + own + digit},
+            {"hunter2xyz", SMILE + "hunter2xyz" + SMILE + " \u00abhunter2xyz\u00bb", SMILE + own + SMILE + " \u00ab" + own + "\u00bb"},
+            {repeat(SMILE, 6), "a" + repeat(SMILE, 6) + "b " + repeat(SMILE, 5), "a" + own + "b " + repeat(SMILE, 5)},
+            {"\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u0430\u0440\u043e\u043b\u044c", "\u043f\u0430\u0440\u043e\u043b\u044c"},
+            {"\u043f\u0430\u0440\u043e\u043b\u044c1", "\u043f\u0430\u0440\u043e\u043b\u044c1", own},
+            {"hunter2xyz", "{\"m\":\"a:\\nhunter2xyz\\\\nhunter2xyz\"}", "{\"m\":\"a:\\n" + own + "\\\\nhunter2xyz\"}"},
+            {"nhunter2xyz", "{\"m\":\"a:\\nhunter2xyz\"}", "{\"m\":\"a:\\nhunter2xyz\"}"},
+            {"nhunter2xyz", "DOMAIN\\nhunter2xyz", "DOMAIN\\" + own},
+            {"48291377", "{\"n\":48291377,\"f\":[0.48291377],\"s\":\"\\\"48291377\"}",
+                "{\"n\":48291377,\"f\":[0.48291377],\"s\":\"\\\"" + own + "\"}"},
+        };
+        for (String[] c : cases) {
+            assertEquals(c[2], readableVault(c[0]).redactString(c[1]), c[0]);
+        }
+    }
+
+    @Test
+    void theLongestKnownValueWinsInAnyOrder() {
+        List<String> secrets = Arrays.asList("-blue-horse", "-blue-horse-4", "-blue-horse-42x", "-blue-house", "-blue-");
+        for (int i = 0; i < secrets.size(); i++) {
+            Collections.rotate(secrets, 1);
+            // The two longer values do not end at a word boundary in the first one.
+            String want = "[SENSITIVE_KEY_" + (secrets.indexOf("-blue-horse") + 1) + "]-42 [SENSITIVE_KEY_"
+                + (secrets.indexOf("-blue-horse-42x") + 1) + "] [SENSITIVE_KEY_" + (secrets.indexOf("-blue-") + 1) + "]hose";
+            assertEquals(want, readableVault(secrets.toArray(new String[0]))
+                .redactString("-blue-horse-42 -blue-horse-42x -blue-hose"), secrets.toString());
+        }
+    }
+
+    @Test
+    void knownValuesHaveALengthLimit() {
+        for (String character : new String[] {"a", "\u00e9", SMILE}) {
+            String longest = repeat(character, 8191) + "1";
+            String tooLong = repeat(character, 8192) + "2";
+            Vault vault = readableVault(longest, tooLong);
+            assertEquals("- [SENSITIVE_KEY_1] -", vault.redactString("- " + longest + " -"));
+            assertEquals("- " + tooLong + " -", vault.redactString("- " + tooLong + " -"));
+        }
+    }
+
+    @Test
+    void vaultLeavesItsPlaceholdersAlone() {
+        Vault vault = readableVault();
+        String text = "my password: hunter2xyz";
+        String once = vault.redactString(text);
+        assertEquals(once, vault.redactString(once));
+        Object twice = vault.redact(Collections.singletonMap("password", "[GENERIC_ASSIGNMENT_1]"));
+        assertEquals(Collections.singletonMap("password", "hunter2xyz"), vault.restore(twice));
+        assertEquals(text, vault.restoreString(once));
+        assertEquals(1, vault.size());
+    }
+
+    @Test
+    void placeholdersInsideANewValueStay() {
+        // Also when it was minted earlier in the same input.
+        Vault vault = readableVault();
+        String out = vault.redactString("password: hunter2xyz\npassword: [GENERIC_ASSIGNMENT_1]-x9");
+        assertEquals("password: [GENERIC_ASSIGNMENT_1]\npassword: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_2]", out);
+        assertEquals("password: hunter2xyz\npassword: hunter2xyz-x9", vault.restoreString(out));
+
+        // The value is split before its parts are stored: the second part reads
+        // like the placeholder that the first one gets.
+        vault = readableVault("hunter2xyz");
+        Object redacted = vault.redact(Collections.singletonMap("password",
+            "\u00e9[SENSITIVE_KEY_1]y[SENSITIVE_KEY_2]z[SENSITIVE_KEY_1]"));
+        assertEquals(Collections.singletonMap("password",
+            "[SENSITIVE_KEY_2][SENSITIVE_KEY_1][SENSITIVE_KEY_3][SENSITIVE_KEY_1]"), redacted);
+        assertEquals(Collections.singletonMap("password", "\u00e9hunter2xyzy[SENSITIVE_KEY_2]zhunter2xyz"),
+            vault.restore(redacted));
+    }
+
+    @Test
+    void fixedWordsStay() {
+        Map<String, Object> input = new LinkedHashMap<>();
+        Map<String, Object> want = new LinkedHashMap<>();
+        for (String key : new String[] {"role", "type", "status", "tool_choice", "truncation"}) {
+            input.put(key, "assistant");
+            want.put(key, "assistant");
+        }
+        input.put("Role", "assistant");
+        want.put("Role", "[SENSITIVE_KEY_1]");
+        input.put("nested", Collections.singletonMap("type", Arrays.asList("assistant")));
+        want.put("nested", Collections.singletonMap("type", Arrays.asList("[SENSITIVE_KEY_1]")));
+        Vault vault = readableVault("assistant");
+        assertEquals(want, vault.redact(input));
+        assertEquals(Collections.singletonMap("role", "an [SENSITIVE_KEY_1]"),
+            vault.redact(Collections.singletonMap("role", "an assistant")));
+    }
+
+    @Test
+    void storingNestedValuesStaysFast() {
+        // Every value of the second call is a start of all those of the first.
+        Vault vault = readableVault();
+        assertTimeout(Duration.ofSeconds(30), () -> {
+            for (int shortest : new int[] {1004, 4}) {
+                List<String> secrets = new ArrayList<>();
+                for (int i = 0; i < 1000; i++) {
+                    secrets.add(repeat("a!", shortest + i));
+                }
+                vault.redact(Collections.singletonMap("password", secrets));
+            }
+        });
+        assertEquals("[SENSITIVE_KEY_497]", vault.redactString(repeat("a!", 1500)));
+    }
+
+    @Test
+    void manyKnownValuesStayFast() {
+        Vault vault = readableVault();
+        for (int i = 0; i < 5000; i++) {
+            vault.redact(Collections.singletonMap("password", String.format("customer-%06d", i)));
+        }
+        String line = "customer-004999 met customer-x99999 ";
+        int lines = (1 << 20) / line.length();
+        String text = repeat(line, lines);
+        assertTimeout(Duration.ofSeconds(30),
+            () -> assertEquals(repeat("[SENSITIVE_KEY_5000] met customer-x99999 ", lines), vault.redactString(text)));
+    }
+
+    @Test
+    void anOriginalCanReadLikeALaterPlaceholder() {
+        Vault vault = readableVault("[SENSITIVE_KEY_2]");
+        assertEquals("see [SENSITIVE_KEY_1] now", vault.redactString("see [SENSITIVE_KEY_2] now"));
+        vault.redact(Collections.singletonMap("password", "other-value"));
+        assertEquals("see [SENSITIVE_KEY_2] now", vault.redactString("see [SENSITIVE_KEY_2] now"));
+    }
+
+    @Test
+    void nestedKnownValuesStayFast() {
+        // Each value is a start of the next, and none of them may be cut out of the text.
+        Vault vault = Vault.create(RedactOptions.builder().only("email").build());
+        for (int i = 0; i < 1000; i++) {
+            vault.redact(Collections.singletonMap("password", repeat("1", 7 + i)));
+        }
+        String text = repeat("1", 1 << 19);
+        assertTimeout(Duration.ofSeconds(30), () -> assertEquals(text, vault.redactString(text)));
+    }
+
+    @Test
+    void vaultHidesKnownValuesConcurrently() throws Exception {
+        Vault vault = readableVault();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<?>> workers = new ArrayList<>();
+            for (int worker = 0; worker < 8; worker++) {
+                String prefix = "pass-" + worker + "-word-";
+                workers.add(pool.submit(() -> {
+                    for (int i = 0; i < 50; i++) {
+                        String text = "it is " + prefix + i + ", password: " + prefix + i;
+                        String redacted = vault.redactString(text);
+                        assertFalse(redacted.contains(prefix), redacted);
+                        assertEquals(text, vault.restoreString(redacted));
+                    }
+                }));
+            }
+            for (Future<?> worker : workers) {
+                worker.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(400, vault.size());
     }
 
     @Test

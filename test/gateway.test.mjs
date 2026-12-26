@@ -1060,6 +1060,46 @@ test('multipart: text fields are redacted, a binary file part keeps every byte',
   }
 });
 
+test('a value found late in a body is hidden in the parts before it, whatever the body type', async () => {
+  const { upstream, seen } = await capturingUpstream();
+  const routes = [
+    { prefix: '/paths', upstream: upstream.origin, request: { paths: ['messages[*].content'] } },
+    { prefix: '/', upstream: upstream.origin, request: { nonJson: true } },
+  ];
+  const early = 'I set it to hunter2xyz today';
+  const late = 'password: hunter2xyz';
+  try {
+    await withGateway({ listen: { port: 0 }, routes, log: 'silent' }, async (base) => {
+      const send = async (path, body, type) => {
+        const response = await fetch(`${base}${path}`, { method: 'POST', body, headers: type ? { 'content-type': type } : {} });
+        assert.equal(response.status, 200);
+        return new Response(seen.body, { headers: { 'content-type': seen.headers['content-type'] } });
+      };
+      const check = (first, second) => {
+        const [placeholder] = second.match(ANY_PLACEHOLDER);
+        assert.equal(second, `password: ${placeholder}`);
+        assert.equal(first, `I set it to ${placeholder} today`);
+      };
+
+      const json = JSON.stringify({ note: early, messages: [{ role: 'user', content: early }, { role: 'user', content: late }] });
+      const { note, messages } = await (await send('/paths/v1/chat/completions', json, 'application/json')).json();
+      check(messages[0].content, messages[1].content);
+      assert.equal(note, early, 'paths outside the selector are untouched');
+
+      const query = await (await send('/v1/form', new URLSearchParams({ first: early, second: late }))).formData();
+      check(query.get('first'), query.get('second'));
+
+      const form = new FormData();
+      form.append('first', early);
+      form.append('second', late);
+      const parts = await (await send('/v1/form', form)).formData();
+      check(parts.get('first'), parts.get('second'));
+    });
+  } finally {
+    await upstream.close();
+  }
+});
+
 test('a body the gateway does not rewrite is forwarded byte for byte', async () => {
   const { upstream, seen } = await capturingUpstream();
   try {

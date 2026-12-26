@@ -72,7 +72,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
   value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
 - 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 41 KB gzipped `flare-redact/lite` for the browser.
+  `import` or `require`, and a 43 KB gzipped `flare-redact/lite` for the browser.
 - 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
   spec and pass the same conformance suite.
 
@@ -150,6 +150,18 @@ streaming included, along with the `user` and `metadata` fields.
 `wrapAnthropic` does the same for Claude. On the Vercel AI SDK, one middleware
 covers every provider: `wrapLanguageModel({ model, middleware: flareRedactMiddleware() })`
 from `flare-redact/ai-sdk` ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#every-provider-through-the-vercel-ai-sdk)).
+
+LangChain agents take a middleware, in Python and in JavaScript. Tools run with
+the real values, and the message stream shows them
+([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#langchain-agents)):
+
+```python
+from langchain.agents import create_agent
+from flare_redact.langchain import FlareRedactMiddleware  # pip install "flare-redact[langchain]"
+
+agent = create_agent("openai:gpt-5", tools=[send_email], middleware=[FlareRedactMiddleware(enable=["pii"])])
+```
+
 Tool calls, MCP messages and agent tool boundaries are covered too: see
 [the guide](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#redact-prompts-before-they-reach-an-llm).
 
@@ -203,7 +215,7 @@ Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.17.1
+    rev: v1.18.0
     hooks:
       - id: flare-redact
 ```

@@ -2,10 +2,15 @@ package io.github.flarecollection.redact;
 
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableSet;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * A reversible redactor. Each secret is swapped for a stable placeholder and the
@@ -13,15 +18,35 @@ import java.util.Map;
  * originals back into its answer. The same value always maps to the same
  * placeholder within one vault, so references survive the round trip.
  *
+ * <p>A value the vault holds is also hidden where no detector would recognise it:
+ * after {@code password: hunter2xyz}, a later {@code I set it to hunter2xyz} is
+ * covered as well. That takes an exact match of 8 characters or more, or of 6 or 7
+ * that are not all letters. Numbers and map keys stay as they are.
+ *
  * <p>A vault is thread-safe. It holds the originals in memory: keep it for one
  * conversation (see {@link Session}) and let it go.
  */
 public final class Vault {
+    /**
+     * Map keys under which the APIs of model providers read a fixed word. A
+     * password that is such a word ({@code assistant}, {@code required}) must not
+     * replace it, or the provider rejects the request (SPEC section 11).
+     */
+    private static final Set<String> FIXED_WORDS = Set.of("role", "type", "status", "tool_choice", "truncation");
+
     private final Policy policy;
     private final VaultOptions vaultOptions;
     private final Map<String, String> byValue = new HashMap<>();
     private final Map<String, String> byPlaceholder = new LinkedHashMap<>();
     private final Map<String, Integer> counts = new HashMap<>();
+    private final KnownValues known = new KnownValues();
+    /**
+     * How long the placeholders are, longest first, by the character they start
+     * with, and the characters they end with: enough to skip nearly every other
+     * text.
+     */
+    private final Map<Character, NavigableSet<Integer>> lengths = new HashMap<>();
+    private final Set<Character> ends = new HashSet<>();
 
     Vault(Policy policy, VaultOptions vaultOptions) {
         this.policy = policy;
@@ -50,7 +75,58 @@ public final class Vault {
         return policy;
     }
 
-    private String mint(String value, String detectorId) {
+    /**
+     * What a captured value becomes. Text that went through this vault before can
+     * hold its placeholders: those stay, and only what stands around them is
+     * stored. The value is split before anything of it is stored, so a placeholder
+     * minted here is not taken for text that reads like it.
+     */
+    private String mint(String captured, String detectorId) {
+        List<String> parts = splitAtPlaceholders(captured);
+        if (parts.size() == 1) {
+            return mintPart(captured, detectorId);
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            String part = parts.get(i);
+            out.append(i % 2 == 0 && !part.isEmpty() ? mintPart(part, detectorId) : part);
+        }
+        return out.toString();
+    }
+
+    /** Every second part, from the second on, is a placeholder; the parts around them can be empty. */
+    private List<String> splitAtPlaceholders(String text) {
+        List<String> parts = new ArrayList<>();
+        int cursor = 0;
+        int at = 0;
+        while (at < text.length()) {
+            int end = placeholderEnd(text, at);
+            if (end < 0) {
+                at++;
+                continue;
+            }
+            parts.add(text.substring(cursor, at));
+            parts.add(text.substring(at, end));
+            cursor = end;
+            at = end;
+        }
+        parts.add(text.substring(cursor));
+        return parts;
+    }
+
+    /** Where the longest placeholder that stands at {@code at} ends, or -1. */
+    private int placeholderEnd(String text, int at) {
+        for (int length : lengths.getOrDefault(text.charAt(at), Collections.emptyNavigableSet())) {
+            int end = at + length;
+            if (end <= text.length() && ends.contains(text.charAt(end - 1))
+                    && byPlaceholder.containsKey(text.substring(at, end))) {
+                return end;
+            }
+        }
+        return -1;
+    }
+
+    private String mintPart(String value, String detectorId) {
         String existing = byValue.get(value);
         if (existing != null) {
             return existing;
@@ -63,6 +139,12 @@ public final class Vault {
         }
         byValue.put(value, placeholder);
         byPlaceholder.put(placeholder, value);
+        known.add(placeholder, value);
+        if (!placeholder.isEmpty()) {
+            lengths.computeIfAbsent(placeholder.charAt(0), first -> new TreeSet<>(Collections.reverseOrder()))
+                .add(placeholder.length());
+            ends.add(placeholder.charAt(placeholder.length() - 1));
+        }
         return placeholder;
     }
 
@@ -75,9 +157,18 @@ public final class Vault {
      * @return the text with placeholders
      */
     public synchronized String redactString(String text) {
-        if (text == null) {
-            return null;
-        }
+        return text == null ? null : hideKnown(redactText(text));
+    }
+
+    /**
+     * Replace the values the vault holds, also those found later in the same
+     * input. Looks for nothing new.
+     */
+    private String hideKnown(String text) {
+        return known.hide(text);
+    }
+
+    private String redactText(String text) {
         int[] json = {-1};
         return policy.rewrite(text, hit -> {
             if (json[0] < 0) {
@@ -108,8 +199,13 @@ public final class Vault {
      * @return the redacted copy
      */
     public synchronized Object redact(Object value) {
-        return new Policy.Walker(this::redactString, policy::isSensitiveKey,
+        Object out = new Policy.Walker(this::redactText, policy::isSensitiveKey,
             text -> policy.allows(text) ? null : mint(text, Detector.SENSITIVE_KEY.id)).walk(value, 0);
+        if (!known.isSearched()) {
+            return out;
+        }
+        return new Policy.Walker(this::hideKnown,
+            (key, text) -> FIXED_WORDS.contains(key) && byValue.containsKey(text)).walk(out, 0);
     }
 
     /** @return placeholder, original pairs in the order they were minted */

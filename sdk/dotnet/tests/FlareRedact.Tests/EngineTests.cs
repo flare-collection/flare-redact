@@ -334,6 +334,210 @@ namespace FlareRedact.Tests
             Assert.Equal(20, vault.Entries.Select(e => e.Key).Distinct().Count());
         }
 
+        private static Dictionary<string, object?> Password(string secret) => new Dictionary<string, object?> { ["password"] = secret };
+
+        private static Vault ReadableVault(params string[] secrets)
+        {
+            Vault vault = Vault.Create(null, VaultOptions.ReadablePlaceholders);
+            foreach (string secret in secrets) vault.Redact(Password(secret));
+            return vault;
+        }
+
+        [Fact]
+        public void VaultHidesKnownValues()
+        {
+            Vault vault = ReadableVault();
+            vault.RedactString("my password: hunter2xyz");
+            Assert.Equal("I set it to [GENERIC_ASSIGNMENT_1].", vault.RedactString("I set it to hunter2xyz."));
+
+            // Found later in the same input: in one text, and in a structure.
+            vault = ReadableVault();
+            const string Text = "is Tr0ub4dor-9 still valid? password: Tr0ub4dor-9";
+            string redacted = vault.RedactString(Text);
+            Assert.Equal("is [GENERIC_ASSIGNMENT_1] still valid? password: [GENERIC_ASSIGNMENT_1]", redacted);
+            Assert.Equal(Text, vault.RestoreString(redacted));
+            var output = (IDictionary<string, object?>)ReadableVault().Redact(new Dictionary<string, object?>
+            {
+                ["notes"] = new List<object?> { "use blue-horse-42", 7 },
+                ["tags"] = new[] { "blue-horse-42" },
+                ["password"] = "blue-horse-42",
+            })!;
+            Assert.Equal(new List<object?> { "use [SENSITIVE_KEY_1]", 7 }, output["notes"]);
+            Assert.Equal(new[] { "[SENSITIVE_KEY_1]" }, output["tags"]);
+            Assert.Equal("[SENSITIVE_KEY_1]", output["password"]);
+        }
+
+        [Fact]
+        public void VaultHidesKnownValuesInSystemTextJson()
+        {
+            if (!LibraryIsNet8) return;
+            const string Input = "{\"note\":\"use blue-horse-42\",\"password\":\"blue-horse-42\",\"role\":\"blue-horse-42\"}";
+            const string Want = "{\"note\":\"use [SENSITIVE_KEY_1]\",\"password\":\"[SENSITIVE_KEY_1]\",\"role\":\"blue-horse-42\"}";
+            Assert.Equal(Want, ((JsonNode)ReadableVault().Redact(JsonNode.Parse(Input))!).ToJsonString());
+            using JsonDocument document = JsonDocument.Parse(Input);
+            Assert.Equal(Want, ((JsonElement)ReadableVault().Redact(document.RootElement)!).GetRawText());
+        }
+
+        [Theory]
+        [InlineData("hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz")]
+        [InlineData("hunter2xyz", "éhunter2xyz hunter2xyz로 设为hunter2xyz了", "é* *로 设为*了")]
+        [InlineData("hunter2xyz", "hunter2xyz\u0301 \U0001D400hunter2xyz hunter2xyz\U0001D7D9", "*\u0301 \U0001D400* *\U0001D7D9")]
+        [InlineData("48291377", "{\"n\":48291377,\"f\":[0.48291377],\"s\":\"\\\"48291377\"}", "{\"n\":48291377,\"f\":[0.48291377],\"s\":\"\\\"*\"}")]
+        [InlineData("hunter2xyz", Smile + "hunter2xyz" + Smile + " «hunter2xyz»", Smile + "*" + Smile + " «*»")]
+        [InlineData(Smile + Smile + Smile + Smile + Smile + Smile, "a" + Smile + Smile + Smile + Smile + Smile + Smile + "b", "a*b")]
+        [InlineData("пароль", "пароль", "пароль")]
+        [InlineData("пароль1", "пароль1", "*")]
+        [InlineData("hunter2xyz", "{\"m\":\"a:\\nhunter2xyz\\\\nhunter2xyz\"}", "{\"m\":\"a:\\n*\\\\nhunter2xyz\"}")]
+        [InlineData("nhunter2xyz", "{\"m\":\"a:\\nhunter2xyz\"}", "{\"m\":\"a:\\nhunter2xyz\"}")]
+        [InlineData("nhunter2xyz", "DOMAIN\\nhunter2xyz", "DOMAIN\\*")]
+        public void KnownValuesNeedFreeEdges(string secret, string text, string want) =>
+            Assert.Equal(want.Replace("*", "[SENSITIVE_KEY_1]"), ReadableVault(secret).RedactString(text));
+
+        [Fact]
+        public void TheLongestKnownValueWinsInAnyOrder()
+        {
+            var secrets = new List<string> { "-blue-horse", "-blue-horse-4", "-blue-horse-42x", "-blue-house", "-blue-" };
+            for (int i = 0; i < secrets.Count; i++)
+            {
+                secrets.Add(secrets[0]);
+                secrets.RemoveAt(0);
+                string Name(string secret) => "[SENSITIVE_KEY_" + (secrets.IndexOf(secret) + 1) + "]";
+                // The two longer values do not end at a word boundary in the first one.
+                Assert.Equal(Name("-blue-horse") + "-42 " + Name("-blue-horse-42x") + " " + Name("-blue-") + "hose",
+                    ReadableVault(secrets.ToArray()).RedactString("-blue-horse-42 -blue-horse-42x -blue-hose"));
+            }
+        }
+
+        [Theory]
+        [InlineData("a")]
+        [InlineData("é")]
+        [InlineData(Smile)]
+        public void KnownValuesHaveALengthLimit(string character)
+        {
+            string longest = Repeat(character, 8191) + "1";
+            string tooLong = Repeat(character, 8192) + "2";
+            Vault vault = ReadableVault(longest, tooLong);
+            Assert.Equal("- [SENSITIVE_KEY_1] -", vault.RedactString("- " + longest + " -"));
+            Assert.Equal("- " + tooLong + " -", vault.RedactString("- " + tooLong + " -"));
+        }
+
+        [Fact]
+        public void VaultLeavesItsPlaceholdersAlone()
+        {
+            Vault vault = ReadableVault();
+            const string Text = "my password: hunter2xyz";
+            string once = vault.RedactString(Text);
+            Assert.Equal(once, vault.RedactString(once));
+            var twice = (IDictionary<string, object?>)vault.Restore(vault.Redact(Password("[GENERIC_ASSIGNMENT_1]")))!;
+            Assert.Equal("hunter2xyz", twice["password"]);
+            Assert.Equal(Text, vault.RestoreString(once));
+            Assert.Equal(1, vault.Count);
+        }
+
+        [Fact]
+        public void AnOriginalCanReadLikeALaterPlaceholder()
+        {
+            Vault vault = ReadableVault("[SENSITIVE_KEY_2]");
+            Assert.Equal("see [SENSITIVE_KEY_1] now", vault.RedactString("see [SENSITIVE_KEY_2] now"));
+            vault.Redact(Password("other-value"));
+            Assert.Equal("see [SENSITIVE_KEY_2] now", vault.RedactString("see [SENSITIVE_KEY_2] now"));
+        }
+
+        [Fact]
+        public void PlaceholdersInsideANewValueStay()
+        {
+            // Also when it was minted earlier in the same input.
+            Vault vault = ReadableVault();
+            string output = vault.RedactString("password: hunter2xyz\npassword: [GENERIC_ASSIGNMENT_1]-x9");
+            Assert.Equal("password: [GENERIC_ASSIGNMENT_1]\npassword: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_2]", output);
+            Assert.Equal("password: hunter2xyz\npassword: hunter2xyz-x9", vault.RestoreString(output));
+
+            // The value is split before its parts are stored: the second part reads like the
+            // placeholder that the first one gets.
+            vault = ReadableVault("hunter2xyz");
+            object? redacted = vault.Redact(Password("é[SENSITIVE_KEY_1]y[SENSITIVE_KEY_2]z[SENSITIVE_KEY_1]"));
+            Assert.Equal(Password("[SENSITIVE_KEY_2][SENSITIVE_KEY_1][SENSITIVE_KEY_3][SENSITIVE_KEY_1]"), redacted);
+            Assert.Equal(Password("éhunter2xyzy[SENSITIVE_KEY_2]zhunter2xyz"), vault.Restore(redacted));
+        }
+
+        [Fact]
+        public void FixedWordsStay()
+        {
+            const string Own = "[SENSITIVE_KEY_1]";
+            var output = (IDictionary<string, object?>)ReadableVault("assistant").Redact(new Dictionary<string, object?>
+            {
+                ["role"] = "assistant",
+                ["type"] = "assistant",
+                ["status"] = "assistant",
+                ["tool_choice"] = "assistant",
+                ["truncation"] = "assistant",
+                ["Role"] = "assistant",
+                ["nested"] = new Dictionary<string, string> { ["role"] = "assistant", ["type"] = "an assistant" },
+                ["list"] = new Dictionary<string, object?> { ["type"] = new[] { "assistant" } },
+            })!;
+            foreach (string key in new[] { "role", "type", "status", "tool_choice", "truncation" }) Assert.Equal("assistant", output[key]);
+            Assert.Equal(Own, output["Role"]);
+            Assert.Equal(new Dictionary<string, object?> { ["role"] = "assistant", ["type"] = "an " + Own }, output["nested"]);
+            Assert.Equal(new[] { Own }, ((IDictionary<string, object?>)output["list"]!)["type"]);
+        }
+
+        [Fact]
+        public void StoringNestedValuesStaysFast()
+        {
+            // Every value of the second call is a start of all those of the first.
+            Vault vault = ReadableVault();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            foreach (int shortest in new[] { 1004, 4 })
+            {
+                vault.Redact(new Dictionary<string, object?>
+                {
+                    ["password"] = Enumerable.Range(shortest, 1000).Select(count => Repeat("a!", count)).ToArray(),
+                });
+            }
+            Assert.True(watch.Elapsed.TotalSeconds < 30, "two calls with 1,000 nested values took " + watch.Elapsed);
+            Assert.Equal("[SENSITIVE_KEY_497]", vault.RedactString(Repeat("a!", 1500)));
+        }
+
+        [Fact]
+        public void ManyKnownValuesStayFast()
+        {
+            Vault vault = ReadableVault(Enumerable.Range(0, 5000).Select(i => "customer-" + i.ToString("D6")).ToArray());
+            const string Line = "customer-004999 met customer-x99999 ";
+            int lines = (1 << 20) / Line.Length;
+            string text = Repeat(Line, lines);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string output = vault.RedactString(text);
+            Assert.True(watch.Elapsed.TotalSeconds < 30, "5,000 values over 1 MB took " + watch.Elapsed);
+            Assert.Equal(Repeat("[SENSITIVE_KEY_5000] met customer-x99999 ", lines), output);
+        }
+
+        [Fact]
+        public void NestedKnownValuesStayFast()
+        {
+            // Each value is a start of the next, and none of them may be cut out of the text.
+            Vault vault = Vault.Create(new RedactOptions { Only = { "email" } });
+            for (int i = 0; i < 1000; i++) vault.Redact(Password(Repeat("1", 7 + i)));
+            string text = Repeat("1", 1 << 19);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Assert.Equal(text, vault.RedactString(text));
+            Assert.True(watch.Elapsed.TotalSeconds < 30, "1,000 nested values over 512 KB took " + watch.Elapsed);
+        }
+
+        [Fact]
+        public void VaultHidesKnownValuesAcrossThreads()
+        {
+            Vault vault = ReadableVault();
+            System.Threading.Tasks.Parallel.For(0, 400, i =>
+            {
+                string secret = "pass-" + i + "-word";
+                string text = "it is " + secret + ", password: " + secret;
+                string redacted = vault.RedactString(text);
+                Assert.DoesNotContain(secret, redacted);
+                Assert.Equal(text, vault.RestoreString(redacted));
+            });
+            Assert.Equal(400, vault.Count);
+        }
+
         [Fact]
         public void WireOptionsRoundTrip()
         {

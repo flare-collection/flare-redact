@@ -11,8 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func mustCompile(t *testing.T, options Options) *Policy {
@@ -259,6 +262,278 @@ func TestStreamRestorerAcrossChunks(t *testing.T) {
 	out += restorer.Flush()
 	if out != "reply to ada@example.com soon" {
 		t.Errorf("streamed restore = %q", out)
+	}
+}
+
+func redactText(t *testing.T, vault *Vault, text string) string {
+	t.Helper()
+	out, err := vault.RedactString(text)
+	if err != nil {
+		t.Fatalf("RedactString: %v", err)
+	}
+	return out
+}
+
+func storeSecrets(t *testing.T, vault *Vault, secrets ...string) {
+	t.Helper()
+	for _, secret := range secrets {
+		if _, err := vault.Redact(map[string]any{"password": secret}); err != nil {
+			t.Fatalf("Redact: %v", err)
+		}
+	}
+}
+
+func TestVaultHidesKnownValues(t *testing.T) {
+	vault := readableVault(t, Options{})
+	redactText(t, vault, "my password: hunter2xyz")
+	if got := redactText(t, vault, "I set it to hunter2xyz."); got != "I set it to [GENERIC_ASSIGNMENT_1]." {
+		t.Errorf("later call = %q", got)
+	}
+
+	// Found later in the same input: in one text, and in a structure.
+	vault = readableVault(t, Options{})
+	text := "is Tr0ub4dor-9 still valid? password: Tr0ub4dor-9"
+	redacted := redactText(t, vault, text)
+	if redacted != "is [GENERIC_ASSIGNMENT_1] still valid? password: [GENERIC_ASSIGNMENT_1]" {
+		t.Errorf("same text = %q", redacted)
+	}
+	if got := vault.RestoreString(redacted); got != text {
+		t.Errorf("restored = %q", got)
+	}
+	vault = readableVault(t, Options{})
+	out, err := vault.Redact(map[string]any{
+		"notes":    []string{"login with blue-horse-42"},
+		"headers":  map[string]string{"x-note": "blue-horse-42"},
+		"password": "blue-horse-42",
+	})
+	if err != nil {
+		t.Fatalf("Redact: %v", err)
+	}
+	want := `{"headers":{"x-note":"[SENSITIVE_KEY_1]"},"notes":["login with [SENSITIVE_KEY_1]"],"password":"[SENSITIVE_KEY_1]"}`
+	if got := mustJSON(t, out); got != want {
+		t.Errorf("structure = %s", got)
+	}
+}
+
+func TestKnownValueEdges(t *testing.T) {
+	const kept = "[SENSITIVE_KEY_1]"
+	for _, c := range []struct{ secret, text, want string }{
+		{"hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz", "xhunter2xyz hunter2xyz_ 1hunter2xyz"},
+		{"hunter2xyz", "éhunter2xyz hunter2xyz로 设为hunter2xyz了", "é" + kept + " " + kept + "로 设为" + kept + "了"},
+		{"hunter2xyz", "hunter2xyz\u0301 𝐀hunter2xyz hunter2xyz𝟙", kept + "\u0301 𝐀" + kept + " " + kept + "𝟙"},
+		{"hunter2xyz", "😀hunter2xyz😀 «hunter2xyz»", "😀" + kept + "😀 «" + kept + "»"},
+		{"😀😀😀😀😀😀", "a😀😀😀😀😀😀b 😀😀😀😀😀", "a" + kept + "b 😀😀😀😀😀"},
+		{"пароль", "пароль", "пароль"},
+		{"пароль1", "пароль1", kept},
+		{"hunter2xyz", `{"m":"a:\nhunter2xyz\\nhunter2xyz"}`, `{"m":"a:\n` + kept + `\\nhunter2xyz"}`},
+		{"nhunter2xyz", `{"m":"a:\nhunter2xyz"}`, `{"m":"a:\nhunter2xyz"}`},
+		{"nhunter2xyz", `DOMAIN\nhunter2xyz`, `DOMAIN\` + kept},
+		{"48291377", `{"n":48291377,"f":[0.48291377],"s":"\"48291377"}`, `{"n":48291377,"f":[0.48291377],"s":"\"` + kept + `"}`},
+	} {
+		vault := readableVault(t, Options{})
+		storeSecrets(t, vault, c.secret)
+		if got := redactText(t, vault, c.text); got != c.want {
+			t.Errorf("%q in %q = %q, want %q", c.secret, c.text, got, c.want)
+		}
+	}
+}
+
+func TestLongestKnownValueWinsInAnyOrder(t *testing.T) {
+	secrets := []string{"-blue-horse", "-blue-horse-4", "-blue-horse-42x", "-blue-house", "-blue-"}
+	for shift := range secrets {
+		vault := readableVault(t, Options{})
+		order := append(append([]string{}, secrets[shift:]...), secrets[:shift]...)
+		storeSecrets(t, vault, order...)
+		name := func(secret string) string {
+			for i, own := range order {
+				if own == secret {
+					return fmt.Sprintf("[SENSITIVE_KEY_%d]", i+1)
+				}
+			}
+			return secret
+		}
+		// The two longer values do not end at a word boundary in the first one.
+		want := name("-blue-horse") + "-42 " + name("-blue-horse-42x") + " " + name("-blue-") + "hose"
+		if got := redactText(t, vault, "-blue-horse-42 -blue-horse-42x -blue-hose"); got != want {
+			t.Errorf("order %q = %q, want %q", order, got, want)
+		}
+	}
+}
+
+func TestKnownValueLengthLimit(t *testing.T) {
+	for _, char := range []string{"a", "é", "😀"} {
+		vault := readableVault(t, Options{})
+		longest, tooLong := strings.Repeat(char, 8191)+"1", strings.Repeat(char, 8192)+"2"
+		storeSecrets(t, vault, longest, tooLong)
+		if got := redactText(t, vault, "- "+longest+" -"); got != "- [SENSITIVE_KEY_1] -" {
+			t.Errorf("8192 of %s were not hidden", char)
+		}
+		if got := redactText(t, vault, "- "+tooLong+" -"); got != "- "+tooLong+" -" {
+			t.Errorf("8193 of %s were searched for", char)
+		}
+	}
+}
+
+func TestVaultLeavesItsPlaceholdersAlone(t *testing.T) {
+	vault := readableVault(t, Options{})
+	text := "my password: hunter2xyz"
+	once := redactText(t, vault, text)
+	if twice := redactText(t, vault, once); twice != once {
+		t.Errorf("second pass = %q, want %q", twice, once)
+	}
+	out, err := vault.Redact(map[string]any{"password": "[GENERIC_ASSIGNMENT_1]"})
+	if err != nil {
+		t.Fatalf("Redact: %v", err)
+	}
+	if got := vault.Restore(out).(map[string]any)["password"]; got != "hunter2xyz" {
+		t.Errorf("restored = %q", got)
+	}
+	if got := vault.RestoreString(once); got != text || vault.Size() != 1 {
+		t.Errorf("restored = %q with %d entries", got, vault.Size())
+	}
+}
+
+// A placeholder inside a captured value stays, also when it was minted earlier in
+// the same input, and only the text around it is stored.
+func TestPlaceholdersInsideANewValue(t *testing.T) {
+	vault := readableVault(t, Options{})
+	out := redactText(t, vault, "password: hunter2xyz\npassword: [GENERIC_ASSIGNMENT_1]-x9")
+	if want := "password: [GENERIC_ASSIGNMENT_1]\npassword: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_2]"; out != want {
+		t.Errorf("redacted = %q, want %q", out, want)
+	}
+	if got := vault.RestoreString(out); got != "password: hunter2xyz\npassword: hunter2xyz-x9" {
+		t.Errorf("restored = %q", got)
+	}
+
+	// The value is split before its parts are stored: the second part reads like
+	// the placeholder that the first one gets.
+	vault = readableVault(t, Options{})
+	storeSecrets(t, vault, "hunter2xyz")
+	redacted, err := vault.Redact(map[string]any{"password": "é[SENSITIVE_KEY_1]y[SENSITIVE_KEY_2]z[SENSITIVE_KEY_1]"})
+	if err != nil {
+		t.Fatalf("Redact: %v", err)
+	}
+	if got := redacted.(map[string]any)["password"]; got != "[SENSITIVE_KEY_2][SENSITIVE_KEY_1][SENSITIVE_KEY_3][SENSITIVE_KEY_1]" {
+		t.Errorf("redacted = %q", got)
+	}
+	if got := vault.Restore(redacted).(map[string]any)["password"]; got != "éhunter2xyzy[SENSITIVE_KEY_2]zhunter2xyz" {
+		t.Errorf("restored = %q", got)
+	}
+}
+
+func TestFixedWordsStay(t *testing.T) {
+	vault := readableVault(t, Options{})
+	storeSecrets(t, vault, "assistant")
+	got, err := vault.Redact([]any{
+		map[string]any{"role": "assistant", "Role": "assistant", "type": []any{"assistant"}, "status": "an assistant"},
+		map[string]string{"tool_choice": "assistant", "truncation": "assistant", "name": "assistant"},
+	})
+	if err != nil {
+		t.Fatalf("Redact: %v", err)
+	}
+	const kept = "[SENSITIVE_KEY_1]"
+	want := []any{
+		map[string]any{"role": "assistant", "Role": kept, "type": []any{kept}, "status": "an " + kept},
+		map[string]string{"tool_choice": "assistant", "truncation": "assistant", "name": kept},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("redacted = %v, want %v", got, want)
+	}
+}
+
+// The scan alone, because the detectors take most of the time of a redact call.
+func TestManyKnownValuesStayFast(t *testing.T) {
+	vault := readableVault(t, Options{})
+	for i := 0; i < 5000; i++ {
+		storeSecrets(t, vault, fmt.Sprintf("customer-%06d", i))
+	}
+	line := "customer-004999 met customer-x99999 "
+	text := strings.Repeat(line, 1<<20/len(line))
+	start := time.Now()
+	out := vault.hideKnownLocked(text)
+	elapsed := time.Since(start)
+	if want := strings.Repeat("[SENSITIVE_KEY_5000] met customer-x99999 ", 1<<20/len(line)); out != want {
+		t.Error("a stored value was not hidden")
+	}
+	t.Logf("5,000 values over 1 MB: %v", elapsed)
+	if elapsed > 5*time.Second {
+		t.Errorf("5,000 values over 1 MB took %v", elapsed)
+	}
+}
+
+// An original can read like a placeholder that is minted later. From then on the
+// text is the placeholder.
+func TestOriginalThatReadsLikeAPlaceholder(t *testing.T) {
+	vault := readableVault(t, Options{})
+	storeSecrets(t, vault, "[SENSITIVE_KEY_2]")
+	if got := redactText(t, vault, "see [SENSITIVE_KEY_2] now"); got != "see [SENSITIVE_KEY_1] now" {
+		t.Errorf("before = %q", got)
+	}
+	storeSecrets(t, vault, "other-value")
+	if got := redactText(t, vault, "see [SENSITIVE_KEY_2] now"); got != "see [SENSITIVE_KEY_2] now" {
+		t.Errorf("after = %q", got)
+	}
+}
+
+// Each value is a start of the next, and none of them may be cut out of the text.
+func TestNestedKnownValuesStayFast(t *testing.T) {
+	vault := readableVault(t, Options{})
+	for i := 0; i < 1000; i++ {
+		storeSecrets(t, vault, strings.Repeat("1", 7+i))
+	}
+	text := strings.Repeat("1", 1<<19)
+	start := time.Now()
+	if vault.hideKnownLocked(text) != text {
+		t.Error("a value was cut out of a longer number")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("1,000 nested values over 512 KB took %v", elapsed)
+	}
+}
+
+// Every value of the second call is a start of all those of the first.
+func TestStoringNestedValuesStaysFast(t *testing.T) {
+	vault := readableVault(t, Options{})
+	start := time.Now()
+	for _, shortest := range []int{1004, 4} {
+		secrets := make([]any, 1000)
+		for i := range secrets {
+			secrets[i] = strings.Repeat("a!", shortest+i)
+		}
+		if _, err := vault.Redact(map[string]any{"password": secrets}); err != nil {
+			t.Fatalf("Redact: %v", err)
+		}
+	}
+	elapsed := time.Since(start)
+	t.Logf("two calls with 1,000 nested values: %v", elapsed)
+	if elapsed > 5*time.Second {
+		t.Errorf("two calls with 1,000 nested values took %v", elapsed)
+	}
+	if got := redactText(t, vault, strings.Repeat("a!", 1500)); got != "[SENSITIVE_KEY_497]" {
+		t.Errorf("redacted = %q", got)
+	}
+}
+
+func TestVaultHidesKnownValuesConcurrently(t *testing.T) {
+	vault := readableVault(t, Options{})
+	var group sync.WaitGroup
+	for worker := 0; worker < 8; worker++ {
+		group.Add(1)
+		go func(worker int) {
+			defer group.Done()
+			for i := 0; i < 50; i++ {
+				secret := fmt.Sprintf("pass-%d-word-%d", worker, i)
+				text := "it is " + secret + ", password: " + secret
+				out, err := vault.RedactString(text)
+				if err != nil || strings.Contains(out, secret) || vault.RestoreString(out) != text {
+					t.Errorf("%q became %q (%v)", text, out, err)
+				}
+			}
+		}(worker)
+	}
+	group.Wait()
+	if vault.Size() != 400 {
+		t.Errorf("size = %d, want 400", vault.Size())
 	}
 }
 

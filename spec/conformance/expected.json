@@ -4649,6 +4649,636 @@
       "restored": "{\"password\":\"x\\\"y1234\"}"
     }
   },
+  "vault/known-value-after-json-escape": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "{\"msg\":\"done:\\n[SENSITIVE_KEY_1]\\t[SENSITIVE_KEY_1]\\u0020[SENSITIVE_KEY_1]\\\\nhunter2xyz\"}",
+        "done:\\n[SENSITIVE_KEY_1] C:\\\\nhunter2xyz \\u0020[SENSITIVE_KEY_1] u0020hunter2xyz"
+      ],
+      "restored": [
+        {
+          "password": "hunter2xyz"
+        },
+        "{\"msg\":\"done:\\nhunter2xyz\\thunter2xyz\\u0020hunter2xyz\\\\nhunter2xyz\"}",
+        "done:\\nhunter2xyz C:\\\\nhunter2xyz \\u0020hunter2xyz u0020hunter2xyz"
+      ]
+    }
+  },
+  "vault/known-value-beside-other-letters": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        "password: [GENERIC_ASSIGNMENT_1]",
+        "비밀번호를 [GENERIC_ASSIGNMENT_1]로 설정했어요",
+        "我把密码设为[GENERIC_ASSIGNMENT_1]了",
+        "パスワードは[GENERIC_ASSIGNMENT_1]に設定しました",
+        "ตั้งเป็น[GENERIC_ASSIGNMENT_1]แล้ว",
+        "é[GENERIC_ASSIGNMENT_1]́ ٣[GENERIC_ASSIGNMENT_1]٣ 𠀀[GENERIC_ASSIGNMENT_1]𠀀"
+      ],
+      "restored": [
+        "password: hunter2xyz",
+        "비밀번호를 hunter2xyz로 설정했어요",
+        "我把密码设为hunter2xyz了",
+        "パスワードはhunter2xyzに設定しました",
+        "ตั้งเป็นhunter2xyzแล้ว",
+        "éhunter2xyź ٣hunter2xyz٣ 𠀀hunter2xyz𠀀"
+      ]
+    }
+  },
+  "vault/known-value-earlier": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        "Is [GENERIC_ASSIGNMENT_1] still valid?",
+        "password: [GENERIC_ASSIGNMENT_1]"
+      ],
+      "restored": [
+        "Is hunter2xyz still valid?",
+        "password: hunter2xyz"
+      ]
+    }
+  },
+  "vault/known-value-edges-of-original": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "hunter2xyz\n"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "{\"msg\":\"a [SENSITIVE_KEY_1]X\"}",
+        "a [SENSITIVE_KEY_1]X"
+      ],
+      "restored": [
+        {
+          "password": "hunter2xyz\n"
+        },
+        "{\"msg\":\"a hunter2xyz\\nX\"}",
+        "a hunter2xyz\nX"
+      ]
+    }
+  },
+  "vault/known-value-fixed-words-stay": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "assistant"
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          "function"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "api_key": "[SENSITIVE_KEY_2]"
+        },
+        {
+          "Role": "[SENSITIVE_KEY_1]",
+          "content": "[SENSITIVE_KEY_1]",
+          "name": "[SENSITIVE_KEY_2]",
+          "role": "assistant",
+          "status": "assistant",
+          "tool_choice": "function",
+          "truncation": "assistant",
+          "type": "function"
+        },
+        {
+          "role": "the [SENSITIVE_KEY_1]",
+          "status": {
+            "note": "[SENSITIVE_KEY_1]"
+          },
+          "type": [
+            "[SENSITIVE_KEY_2]"
+          ]
+        }
+      ],
+      "restored": [
+        {
+          "password": "assistant"
+        },
+        {
+          "api_key": "function"
+        },
+        {
+          "Role": "assistant",
+          "content": "assistant",
+          "name": "function",
+          "role": "assistant",
+          "status": "assistant",
+          "tool_choice": "function",
+          "truncation": "assistant",
+          "type": "function"
+        },
+        {
+          "role": "the assistant",
+          "status": {
+            "note": "assistant"
+          },
+          "type": [
+            "function"
+          ]
+        }
+      ]
+    }
+  },
+  "vault/known-value-from-sensitive-key": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "Tr0ub4dor"
+        ]
+      ],
+      "redacted": {
+        "note": "login with [SENSITIVE_KEY_1] now",
+        "password": "[SENSITIVE_KEY_1]"
+      },
+      "restored": {
+        "note": "login with Tr0ub4dor now",
+        "password": "Tr0ub4dor"
+      }
+    }
+  },
+  "vault/known-value-in-json-text": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "pa\"ss\\word1"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "{\"cmd\":\"login [SENSITIVE_KEY_1] now\"}",
+        "say [SENSITIVE_KEY_1] now"
+      ],
+      "restored": [
+        {
+          "password": "pa\"ss\\word1"
+        },
+        "{\"cmd\":\"login pa\\\"ss\\\\word1 now\"}",
+        "say pa\"ss\\word1 now"
+      ]
+    }
+  },
+  "vault/known-value-keeps-json-escape-whole": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "nhunter2xyz"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "{\"msg\":\"done:\\nhunter2xyz \\\\[SENSITIVE_KEY_1]\"}",
+        "DOMAIN\\[SENSITIVE_KEY_1]"
+      ],
+      "restored": [
+        {
+          "password": "nhunter2xyz"
+        },
+        "{\"msg\":\"done:\\nhunter2xyz \\\\nhunter2xyz\"}",
+        "DOMAIN\\nhunter2xyz"
+      ]
+    }
+  },
+  "vault/known-value-later": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        "my password: [GENERIC_ASSIGNMENT_1], deploy it",
+        "Done, I set it to [GENERIC_ASSIGNMENT_1]."
+      ],
+      "restored": [
+        "my password: hunter2xyz, deploy it",
+        "Done, I set it to hunter2xyz."
+      ]
+    }
+  },
+  "vault/known-value-length": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "12345"
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          "123456"
+        ],
+        [
+          "[SENSITIVE_KEY_3]",
+          "secret"
+        ],
+        [
+          "[SENSITIVE_KEY_4]",
+          "letmeinn"
+        ],
+        [
+          "[SENSITIVE_KEY_5]",
+          "пароль"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_2]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_3]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_4]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_5]"
+        },
+        "12345 [SENSITIVE_KEY_2] secret [SENSITIVE_KEY_4] пароль"
+      ],
+      "restored": [
+        {
+          "password": "12345"
+        },
+        {
+          "password": "123456"
+        },
+        {
+          "password": "secret"
+        },
+        {
+          "password": "letmeinn"
+        },
+        {
+          "password": "пароль"
+        },
+        "12345 123456 secret letmeinn пароль"
+      ]
+    }
+  },
+  "vault/known-value-longest": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "blue-horse"
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          "blue-horse-42"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "api_key": "[SENSITIVE_KEY_2]"
+        },
+        "[SENSITIVE_KEY_2] [SENSITIVE_KEY_1] [SENSITIVE_KEY_1]-43"
+      ],
+      "restored": [
+        {
+          "password": "blue-horse"
+        },
+        {
+          "api_key": "blue-horse-42"
+        },
+        "blue-horse-42 blue-horse blue-horse-43"
+      ]
+    }
+  },
+  "vault/known-value-member-name-stays": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "hunter2xyz": "id [SENSITIVE_KEY_1]"
+        }
+      ],
+      "restored": [
+        {
+          "password": "hunter2xyz"
+        },
+        {
+          "hunter2xyz": "id hunter2xyz"
+        }
+      ]
+    }
+  },
+  "vault/known-value-not-a-json-number": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "48291377"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "{\"total\":48291377,\"share\":0.48291377,\"note\":\"pin \\\"[SENSITIVE_KEY_1]\\\"\",\"[SENSITIVE_KEY_1]\":[-48291377,\"[SENSITIVE_KEY_1]\"]}",
+        "total [SENSITIVE_KEY_1]"
+      ],
+      "restored": [
+        {
+          "password": "48291377"
+        },
+        "{\"total\":48291377,\"share\":0.48291377,\"note\":\"pin \\\"48291377\\\"\",\"48291377\":[-48291377,\"48291377\"]}",
+        "total 48291377"
+      ]
+    }
+  },
+  "vault/known-value-not-in-placeholder": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "SENSITIVE_KEY_1"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "see [SENSITIVE_KEY_1] and [SENSITIVE_KEY_1]"
+      ],
+      "restored": [
+        {
+          "password": "SENSITIVE_KEY_1"
+        },
+        "see SENSITIVE_KEY_1 and SENSITIVE_KEY_1"
+      ]
+    }
+  },
+  "vault/known-value-symbol-edges": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "$up3r-s3cret!"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "pw[SENSITIVE_KEY_1]x"
+      ],
+      "restored": [
+        {
+          "password": "$up3r-s3cret!"
+        },
+        "pw$up3r-s3cret!x"
+      ]
+    }
+  },
+  "vault/known-value-with-other-letters-at-the-edge": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "пароль-ключ"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        "[SENSITIVE_KEY_1]а x[SENSITIVE_KEY_1]1"
+      ],
+      "restored": [
+        {
+          "password": "пароль-ключ"
+        },
+        "пароль-ключа xпароль-ключ1"
+      ]
+    }
+  },
+  "vault/known-value-word-boundary": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        "password: [GENERIC_ASSIGNMENT_1]",
+        "hunter2xyz1 ahunter2xyz _hunter2xyz [GENERIC_ASSIGNMENT_1]é ([GENERIC_ASSIGNMENT_1]) HUNTER2XYZ [GENERIC_ASSIGNMENT_1]"
+      ],
+      "restored": [
+        "password: hunter2xyz",
+        "hunter2xyz1 ahunter2xyz _hunter2xyz hunter2xyzé (hunter2xyz) HUNTER2XYZ hunter2xyz"
+      ]
+    }
+  },
+  "vault/placeholder-inside-a-new-value": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_2]",
+          "-x9"
+        ],
+        [
+          "[SENSITIVE_KEY_1]",
+          "old "
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          ", new "
+        ],
+        [
+          "[SENSITIVE_KEY_3]",
+          "[GENERIC_ASSIGNMENT_9] stays"
+        ]
+      ],
+      "redacted": [
+        "password: [GENERIC_ASSIGNMENT_1]",
+        "password: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_2]",
+        {
+          "password": "[SENSITIVE_KEY_1][GENERIC_ASSIGNMENT_1][SENSITIVE_KEY_2][GENERIC_ASSIGNMENT_2]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_3]"
+        }
+      ],
+      "restored": [
+        "password: hunter2xyz",
+        "password: hunter2xyz-x9",
+        {
+          "password": "old hunter2xyz, new -x9"
+        },
+        {
+          "password": "[GENERIC_ASSIGNMENT_9] stays"
+        }
+      ]
+    }
+  },
+  "vault/placeholder-is-not-stored-again": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyz"
+        ]
+      ],
+      "redacted": [
+        "password: [GENERIC_ASSIGNMENT_1]",
+        "password: [GENERIC_ASSIGNMENT_1]",
+        {
+          "password": "[GENERIC_ASSIGNMENT_1]"
+        }
+      ],
+      "restored": [
+        "password: hunter2xyz",
+        "password: hunter2xyz",
+        {
+          "password": "hunter2xyz"
+        }
+      ]
+    }
+  },
+  "vault/placeholder-split-before-storing": {
+    "vault": {
+      "entries": [
+        [
+          "[SENSITIVE_KEY_1]",
+          "hunter2xyz"
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          "x"
+        ],
+        [
+          "[SENSITIVE_KEY_3]",
+          "y[SENSITIVE_KEY_2]z"
+        ]
+      ],
+      "redacted": [
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_2][SENSITIVE_KEY_1][SENSITIVE_KEY_3]"
+        }
+      ],
+      "restored": [
+        {
+          "password": "hunter2xyz"
+        },
+        {
+          "password": "xhunter2xyzy[SENSITIVE_KEY_2]z"
+        }
+      ]
+    }
+  },
+  "vault/placeholders-side-by-side": {
+    "vault": {
+      "entries": [
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "hunter2xyzhunter2xyz"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_2]",
+          "a\n"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_3]",
+          "\\b"
+        ],
+        [
+          "[SENSITIVE_KEY_1]",
+          "[SENSITIVE_KEY_2]"
+        ],
+        [
+          "[SENSITIVE_KEY_2]",
+          "other-value"
+        ]
+      ],
+      "redacted": [
+        "password: [GENERIC_ASSIGNMENT_1]",
+        "password: [GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_1]",
+        "{\"password\":\"[GENERIC_ASSIGNMENT_2][GENERIC_ASSIGNMENT_1][GENERIC_ASSIGNMENT_3]\",\"n\":1}",
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_2]"
+        },
+        {
+          "password": "[SENSITIVE_KEY_1]"
+        }
+      ],
+      "restored": [
+        "password: hunter2xyzhunter2xyz",
+        "password: hunter2xyzhunter2xyzhunter2xyzhunter2xyz",
+        "{\"password\":\"a\\nhunter2xyzhunter2xyz\\\\b\",\"n\":1}",
+        {
+          "password": "[SENSITIVE_KEY_2]"
+        },
+        {
+          "password": "other-value"
+        },
+        {
+          "password": "[SENSITIVE_KEY_2]"
+        }
+      ]
+    }
+  },
   "vault/reply-json-arguments": {
     "vault": {
       "entries": [
