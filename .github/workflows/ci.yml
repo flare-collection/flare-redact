@@ -73,13 +73,16 @@ jobs:
   # The CLI reads people's own paths and repositories: --scan walks the file
   # tree, --staged reads git, and init --hook writes into .git. Run the whole
   # suite where those differ most from Linux.
+  # macOS runs on the Intel image: GitHub is short of arm64 Macs, and in December
+  # 2026 macos-latest waited 5 to 10 minutes or was cancelled after 15 without
+  # starting, which failed CI and held back the publish job that needs this one.
   platforms:
     name: Node 24 on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
