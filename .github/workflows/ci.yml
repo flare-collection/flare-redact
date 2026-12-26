@@ -220,16 +220,21 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
-      # A version bump changes the pom hash, so the Maven cache misses and the
-      # three legs download everything at once; Maven Central can answer 429.
-      # Retry after a pause instead of failing on a rate limit; the release build
-      # below fetches more plugins and gets the same retry.
+      # Not setup-java's own cache: a version bump changes the pom hash, and
+      # without restore-keys every leg then downloads everything again.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ matrix.java }}-${{ hashFiles('sdk/java/**/pom.xml') }}
+          restore-keys: maven-${{ matrix.java }}-
+      # Maven Central limits downloads per address, and runners share theirs, so it
+      # can answer 429 for minutes. The next attempts ask Google's mirror of it.
       - run: |
-          for attempt in 1 2 3; do
-            mvn -B -ntp verify && exit 0
-            echo "::warning::mvn verify failed (attempt $attempt), retrying in 45 s"
-            sleep 45
+          mvn -B -ntp verify && exit 0
+          for attempt in 1 2; do
+            echo "::warning::mvn verify failed, trying again with the mirror"
+            sleep 15
+            mvn -B -ntp -s "$GITHUB_WORKSPACE/.github/maven-mirror.xml" verify && exit 0
           done
           exit 1
         working-directory: sdk/java
@@ -238,10 +243,11 @@ jobs:
       - name: The release artifacts build
         if: matrix.java == '21'
         run: |
-          for attempt in 1 2 3; do
-            mvn -B -ntp -P release -Dgpg.skip=true -DskipTests package && exit 0
-            echo "::warning::release build failed (attempt $attempt), retrying in 45 s"
-            sleep 45
+          mvn -B -ntp -P release -Dgpg.skip=true -DskipTests package && exit 0
+          for attempt in 1 2; do
+            echo "::warning::release build failed, trying again with the mirror"
+            sleep 15
+            mvn -B -ntp -s "$GITHUB_WORKSPACE/.github/maven-mirror.xml" -P release -Dgpg.skip=true -DskipTests package && exit 0
           done
           exit 1
         working-directory: sdk/java
