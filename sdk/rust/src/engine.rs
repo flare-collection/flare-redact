@@ -13,6 +13,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::json_text::{end_of_json_number, is_json_number, json_number_at, ArrayPositions};
 use crate::fold::normalize_key_name;
 use crate::keywords::is_sensitive_key_name;
 use crate::ml::secret_probability;
@@ -267,6 +268,12 @@ impl Policy {
                     Some(map) => (map[ns], map[ne - 1] + 1),
                     None => (ns, ne),
                 };
+                let end = match detector.has_context() {
+                    true => end_of_json_number(text, start, end, |value| {
+                        detector.kept(value).map(|(prefix, _)| prefix.len())
+                    }),
+                    false => end,
+                };
                 let value = &text[start..end];
                 if self.allows(value) || (value != normalised_value && self.allows(normalised_value)) {
                     continue;
@@ -310,11 +317,37 @@ impl Policy {
         if hits.is_empty() {
             return Ok(text.to_string());
         }
+        let mut arrays = ArrayPositions::new(text);
         let mut out = String::with_capacity(text.len());
         let mut cursor = 0usize;
-        for hit in &hits {
+        for (index, hit) in hits.iter().enumerate() {
+            let replaced = self.replace(&hit.value, hit.detector);
+            // A mask in place of a bare number would break the JSON around it, so
+            // it becomes a string, sign and fraction included. Findings that end
+            // in anything but a digit are no number.
+            if hit.value.ends_with(|last: char| last.is_ascii_digit()) {
+                let prefix = hit.detector.kept(&hit.value).map_or("", |(prefix, _)| prefix);
+                let at = hit.start + prefix.len();
+                let next = hits.get(index + 1).map_or(text.len(), |next| next.start);
+                let number = match replaced.strip_prefix(prefix) {
+                    Some(masked) => json_number_at(text, at, Some(&mut arrays)).map(|number| (number, masked)),
+                    None => None,
+                };
+                if let Some((number, masked)) = number {
+                    if cursor <= number.start && hit.end <= number.end && number.end <= next {
+                        let value = [&text[number.start..at], masked, &text[hit.end..number.end]].concat();
+                        let quote = if is_json_number(&value) { "" } else { number.quote };
+                        out.push_str(&text[cursor..hit.start.min(number.start)]);
+                        for part in [prefix, quote, &value, quote] {
+                            out.push_str(part);
+                        }
+                        cursor = number.end;
+                        continue;
+                    }
+                }
+            }
             out.push_str(&text[cursor..hit.start]);
-            out.push_str(&self.replace(&hit.value, hit.detector));
+            out.push_str(&replaced);
             cursor = hit.end;
         }
         out.push_str(&text[cursor..]);

@@ -278,6 +278,11 @@ impl Detector {
         Some((&value[..prefix.len()], &value[value.len() - suffix.len()..]))
     }
 
+    /// Whether a match can carry text that is not the secret, such as a key name.
+    pub(crate) fn has_context(&self) -> bool {
+        self.keep.is_some()
+    }
+
     /// Whether `selector` names this detector or one of its tags.
     pub fn matches_selector(&self, selector: &str) -> bool {
         self.id == selector || self.tags.iter().any(|tag| tag == selector)

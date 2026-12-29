@@ -2325,6 +2325,362 @@
     ],
     "redact": "AKCp***"
   },
+  "json-number/array-in-a-document": {
+    "findings": [
+      {
+        "column": 10,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 25,
+        "line": 1,
+        "risk": "high",
+        "start": 9
+      },
+      {
+        "column": 28,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 43,
+        "line": 1,
+        "risk": "high",
+        "start": 27
+      },
+      {
+        "column": 57,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 72,
+        "line": 1,
+        "risk": "high",
+        "start": 56
+      },
+      {
+        "column": 80,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 95,
+        "line": 1,
+        "risk": "high",
+        "start": 79
+      }
+    ],
+    "redact": "{\"pans\":[\"**** **** **** 1111\", \"**** **** **** 0004\"],\"rows\":[[1,\"**** **** **** 1111\"],[\"a, **** **** **** 1111, b\"]]}"
+  },
+  "json-number/array-in-prose-stays-prose": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 30,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 45,
+        "line": 1,
+        "risk": "high",
+        "start": 29
+      }
+    ],
+    "redact": "cards [**** **** **** 1111] and **** **** **** 1111, done"
+  },
+  "json-number/assigned-secret-ends-before-the-bracket": {
+    "findings": [
+      {
+        "column": 9,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 26,
+        "line": 1,
+        "risk": "critical",
+        "start": 8
+      }
+    ],
+    "redact": "{\"a\":[{\"password\":\"***\"}]}"
+  },
+  "json-number/assigned-secret-in-an-array": {
+    "findings": [
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 18,
+        "line": 1,
+        "risk": "critical",
+        "start": 2
+      },
+      {
+        "column": 32,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 48,
+        "line": 1,
+        "risk": "critical",
+        "start": 31
+      }
+    ],
+    "redact": "{\"token\":[\"***\",[2]],\"n\":[{\"secret\":[\"***\"]}]}"
+  },
+  "json-number/card": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      }
+    ],
+    "redact": "{\"pan\":\"**** **** **** 1111\"}"
+  },
+  "json-number/card-spaced-and-negative": {
+    "findings": [
+      {
+        "column": 12,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 27,
+        "line": 1,
+        "risk": "high",
+        "start": 11
+      }
+    ],
+    "redact": "{ \"pan\" : \"-**** **** **** 1111\" , \"n\": 1 }"
+  },
+  "json-number/card-with-fraction": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      }
+    ],
+    "redact": "{\"pan\":\"**** **** **** 1111.0\",\"n\":1}"
+  },
+  "json-number/empty-json-stays": {
+    "findings": [],
+    "redact": "{\"token\":[{}],\"a\":{\"password\":[[[]]]},\"b\":\"{\\\"secret\\\":[[],{}]}\"}"
+  },
+  "json-number/hash": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 26,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 43,
+        "line": 1,
+        "risk": "critical",
+        "start": 25
+      }
+    ],
+    "redact": "{\"pan\":\"credit_card_3ad2b9fc39c6180d334eb7b3239ab210\",\"password\":\"generic_assignment_7c7711399dfb5e037d3525fddee6d4a8\"}"
+  },
+  "json-number/json-inside-a-string": {
+    "findings": [
+      {
+        "column": 19,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 34,
+        "line": 1,
+        "risk": "high",
+        "start": 18
+      },
+      {
+        "column": 38,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 56,
+        "line": 1,
+        "risk": "critical",
+        "start": 37
+      }
+    ],
+    "redact": "{\"body\":\"{\\\"pan\\\":\\\"**** **** **** 1111\\\",\\\"password\\\":\\\"***\\\"}\"}"
+  },
+  "json-number/label": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 26,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 43,
+        "line": 1,
+        "risk": "critical",
+        "start": 25
+      }
+    ],
+    "redact": "{\"pan\":\"[REDACTED:credit_card]\",\"password\":\"[REDACTED:generic_assignment]\"}"
+  },
+  "json-number/literals-stay": {
+    "findings": [],
+    "redact": "{\"a\":{\"token\":null},\"b\":[{\"password\":true}],\"c\":{\"secret\":false},\"d\":{\"token\":[null]}}"
+  },
+  "json-number/log-lines": {
+    "findings": [
+      {
+        "column": 23,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 38,
+        "line": 1,
+        "risk": "high",
+        "start": 22
+      },
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 60,
+        "line": 2,
+        "risk": "critical",
+        "start": 42
+      }
+    ],
+    "redact": "{\"level\":\"info\",\"pan\":\"**** **** **** 1111\"}\n{\"password\":\"***\"}\n"
+  },
+  "json-number/not-a-number-keeps-its-bracket": {
+    "findings": [
+      {
+        "column": 3,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 21,
+        "line": 1,
+        "risk": "critical",
+        "start": 2
+      }
+    ],
+    "redact": "{\"password\":***"
+  },
+  "json-number/pseudonym": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 26,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 47,
+        "line": 1,
+        "risk": "critical",
+        "start": 25
+      }
+    ],
+    "redact": "{\"pan\":3253995595736257,\"password\":-96675557.71}"
+  },
+  "json-number/surrogate": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      },
+      {
+        "column": 26,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 43,
+        "line": 1,
+        "risk": "critical",
+        "start": 25
+      }
+    ],
+    "redact": "{\"pan\":4781461131211519,\"password\":85939237}"
+  },
+  "json-number/truncated-log-line": {
+    "findings": [
+      {
+        "column": 8,
+        "confidence": 0.99,
+        "detector": "credit_card",
+        "end": 23,
+        "line": 1,
+        "risk": "high",
+        "start": 7
+      }
+    ],
+    "redact": "{\"pan\":**** **** **** 1111"
+  },
+  "json-number/vault-keeps-the-number-bare": {
+    "vault": {
+      "entries": [
+        [
+          "[CREDIT_CARD_1]",
+          "4111111111111111"
+        ],
+        [
+          "[GENERIC_ASSIGNMENT_1]",
+          "12345678"
+        ]
+      ],
+      "redacted": "{\"pan\":[CREDIT_CARD_1],\"a\":{\"password\":[GENERIC_ASSIGNMENT_1]}}",
+      "restored": "{\"pan\":4111111111111111,\"a\":{\"password\":12345678}}"
+    }
+  },
+  "json-number/without-a-quoted-name": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 18,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      },
+      {
+        "column": 21,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 39,
+        "line": 1,
+        "risk": "critical",
+        "start": 20
+      }
+    ],
+    "redact": "password=*** {password: ***"
+  },
   "jwt/basic": {
     "findings": [
       {
@@ -2338,6 +2694,630 @@
       }
     ],
     "redact": "Authorization [REDACTED JWT]"
+  },
+  "key-names/credential-key-fields": {
+    "findings": [
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "ALGOLIA_ADMIN_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "AZURE_STORAGE_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "DD-APPLICATION-KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "DD_APPLICATION_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "DD_APP_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "NEW_RELIC_LICENSE_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "Ocp-Apim-Subscription-Key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "RAILS_MASTER_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "SECRET_KEY_BASE",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "SUPABASE_SERVICE_ROLE_KEY",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "account_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "appKey",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "auth_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "consumer_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "cookie_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "decryption_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "deploy_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "hmac_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "integration_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "jwt_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "licence_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "pagerduty_routing_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "server_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "serviceRoleKey",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "service_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "session_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "shared_key",
+        "risk": "critical"
+      },
+      {
+        "confidence": 0.98,
+        "detector": "sensitive_key",
+        "path": "webhook_key",
+        "risk": "critical"
+      }
+    ],
+    "redact": {
+      "ALGOLIA_ADMIN_KEY": "***",
+      "AZURE_STORAGE_KEY": "***",
+      "DD-APPLICATION-KEY": "***",
+      "DD_APPLICATION_KEY": "***",
+      "DD_APP_KEY": "***",
+      "NEW_RELIC_LICENSE_KEY": "***",
+      "Ocp-Apim-Subscription-Key": "***",
+      "RAILS_MASTER_KEY": "***",
+      "SECRET_KEY_BASE": "***",
+      "SUPABASE_SERVICE_ROLE_KEY": "***",
+      "account_key": "***",
+      "appKey": "***",
+      "auth_key": "***",
+      "consumer_key": "***",
+      "cookie_key": "***",
+      "decryption_key": "***",
+      "deploy_key": "***",
+      "hmac_key": "***",
+      "integration_key": "***",
+      "jwt_key": "***",
+      "licence_key": "***",
+      "pagerduty_routing_key": "***",
+      "server_key": "***",
+      "serviceRoleKey": "***",
+      "service_key": "***",
+      "session_key": "***",
+      "shared_key": "***",
+      "webhook_key": "***"
+    }
+  },
+  "key-names/credential-keys-in-env-text": {
+    "findings": [
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 51,
+        "line": 1,
+        "risk": "critical",
+        "start": 3
+      },
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 111,
+        "line": 2,
+        "risk": "critical",
+        "start": 55
+      },
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 171,
+        "line": 3,
+        "risk": "critical",
+        "start": 115
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 219,
+        "line": 4,
+        "risk": "critical",
+        "start": 172
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 273,
+        "line": 5,
+        "risk": "critical",
+        "start": 220
+      },
+      {
+        "column": 10,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 340,
+        "line": 6,
+        "risk": "critical",
+        "start": 283
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 396,
+        "line": 7,
+        "risk": "critical",
+        "start": 341
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 449,
+        "line": 8,
+        "risk": "critical",
+        "start": 397
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 502,
+        "line": 9,
+        "risk": "critical",
+        "start": 450
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 561,
+        "line": 10,
+        "risk": "critical",
+        "start": 503
+      },
+      {
+        "column": 11,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 624,
+        "line": 11,
+        "risk": "critical",
+        "start": 572
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 677,
+        "line": 12,
+        "risk": "critical",
+        "start": 625
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 730,
+        "line": 13,
+        "risk": "critical",
+        "start": 678
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 782,
+        "line": 14,
+        "risk": "critical",
+        "start": 731
+      },
+      {
+        "column": 9,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 841,
+        "line": 15,
+        "risk": "critical",
+        "start": 791
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 891,
+        "line": 16,
+        "risk": "critical",
+        "start": 842
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 943,
+        "line": 17,
+        "risk": "critical",
+        "start": 892
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1000,
+        "line": 18,
+        "risk": "critical",
+        "start": 944
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1053,
+        "line": 19,
+        "risk": "critical",
+        "start": 1001
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1110,
+        "line": 20,
+        "risk": "critical",
+        "start": 1054
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1162,
+        "line": 21,
+        "risk": "critical",
+        "start": 1111
+      },
+      {
+        "column": 7,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1220,
+        "line": 22,
+        "risk": "critical",
+        "start": 1169
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1276,
+        "line": 23,
+        "risk": "critical",
+        "start": 1221
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1328,
+        "line": 24,
+        "risk": "critical",
+        "start": 1277
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1378,
+        "line": 25,
+        "risk": "critical",
+        "start": 1329
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1427,
+        "line": 26,
+        "risk": "critical",
+        "start": 1379
+      },
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1490,
+        "line": 27,
+        "risk": "critical",
+        "start": 1428
+      },
+      {
+        "column": 10,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 1557,
+        "line": 28,
+        "risk": "critical",
+        "start": 1500
+      }
+    ],
+    "redact": "DD_APP_KEY=***\nDD_APPLICATION_KEY=***\nDD-APPLICATION-KEY=***\nappKey=***\nconsumer_key=***\nSUPABASE_SERVICE_ROLE_KEY=***\nserviceRoleKey=***\nservice_key=***\naccount_key=***\nAZURE_STORAGE_KEY=***\nNEW_RELIC_LICENSE_KEY=***\nlicence_key=***\nwebhook_key=***\ndeploy_key=***\nALGOLIA_ADMIN_KEY=***\nauth_key=***\nserver_key=***\nintegration_key=***\nsession_key=***\nSECRET_KEY_BASE=***\ncookie_key=***\nRAILS_MASTER_KEY=***\ndecryption_key=***\nshared_key=***\nhmac_key=***\njwt_key=***\npagerduty_routing_key=***\nOcp-Apim-Subscription-Key=***"
+  },
+  "key-names/credential-keys-in-json-text": {
+    "findings": [
+      {
+        "column": 6,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 57,
+        "line": 1,
+        "risk": "critical",
+        "start": 5
+      },
+      {
+        "column": 64,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 123,
+        "line": 1,
+        "risk": "critical",
+        "start": 63
+      },
+      {
+        "column": 130,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 189,
+        "line": 1,
+        "risk": "critical",
+        "start": 129
+      },
+      {
+        "column": 193,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 243,
+        "line": 1,
+        "risk": "critical",
+        "start": 192
+      },
+      {
+        "column": 247,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 303,
+        "line": 1,
+        "risk": "critical",
+        "start": 246
+      },
+      {
+        "column": 316,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 376,
+        "line": 1,
+        "risk": "critical",
+        "start": 315
+      },
+      {
+        "column": 380,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 438,
+        "line": 1,
+        "risk": "critical",
+        "start": 379
+      },
+      {
+        "column": 442,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 497,
+        "line": 1,
+        "risk": "critical",
+        "start": 441
+      }
+    ],
+    "redact": "{\"DD_APP_KEY\": \"***\", \"DD_APPLICATION_KEY\": \"***\", \"DD-APPLICATION-KEY\": \"***\", \"appKey\": \"***\", \"consumer_key\": \"***\", \"SUPABASE_SERVICE_ROLE_KEY\": \"***\", \"serviceRoleKey\": \"***\", \"service_key\": \"***\"}"
+  },
+  "key-names/data-key-fields-stay": {
+    "findings": [],
+    "redact": {
+      "app_key_id": "orders.created.v2",
+      "author_key": "orders.created.v2",
+      "cache_key": "orders.created.v2",
+      "foreign_key": "orders.created.v2",
+      "hotkey": "orders.created.v2",
+      "idempotency_key": "orders.created.v2",
+      "map_key": "orders.created.v2",
+      "object_key": "orders.created.v2",
+      "partition_key": "orders.created.v2",
+      "primary_key": "orders.created.v2",
+      "public_key": "orders.created.v2",
+      "publishable_key": "orders.created.v2",
+      "routing_key": "orders.created.v2",
+      "sort_key": "orders.created.v2",
+      "storage_key": "orders.created.v2"
+    }
+  },
+  "key-names/data-keys-in-text-stay": {
+    "findings": [],
+    "redact": "primary_key=orders.created.v2\nsort_key=orders.created.v2\npartition_key=orders.created.v2\ncache_key=orders.created.v2\nforeign_key=orders.created.v2\nidempotency_key=orders.created.v2\npublic_key=orders.created.v2\npublishable_key=orders.created.v2\nrouting_key=orders.created.v2\nstorage_key=orders.created.v2\nobject_key=orders.created.v2\nauthor_key=orders.created.v2\nhotkey=orders.created.v2\nmap_key=orders.created.v2\napp_key_id=orders.created.v2"
+  },
+  "key-names/laravel-app-key": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 58,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "APP_KEY=***"
+  },
+  "key-names/plural-and-dotted": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 21,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      },
+      {
+        "column": 23,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 42,
+        "line": 1,
+        "risk": "critical",
+        "start": 22
+      },
+      {
+        "column": 44,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 64,
+        "line": 1,
+        "risk": "critical",
+        "start": 43
+      }
+    ],
+    "redact": "api_keys=*** api.key=*** app.key: ***"
+  },
+  "key-names/turkish-locale-license-key": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 24,
+        "line": 1,
+        "risk": "critical",
+        "start": 0
+      }
+    ],
+    "redact": "LİCENSE_KEY=***"
+  },
+  "key-names/words-with-a-space-are-prose": {
+    "findings": [],
+    "redact": "Service keys: stored in the vault. Session key: rotated weekly."
   },
   "keys/allowlisted-number": {
     "findings": [

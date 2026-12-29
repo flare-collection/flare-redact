@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.18.1 (2026-12-30)
+
+### Leak fixed: credentials whose name ends in KEY
+
+`DD_APP_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEW_RELIC_LICENSE_KEY`,
+`SECRET_KEY_BASE` and Laravel's `APP_KEY` came through unmasked when the value had
+no prefix a detector knows. Only a few names, such as `api_key` and `secret_key`,
+were recognised. If you redact environment dumps, config files or API responses,
+update. Now these count too, as a field (`{"app_key": "..."}`) and in text
+(`APP_KEY=...`, `app_key: ...`):
+
+- app, application, consumer, client, server, service, service role, account,
+  admin, auth, session, cookie, integration, webhook, deploy, license,
+  subscription, shared, signing, encryption, decryption, master, HMAC and JWT
+  keys, `SECRET_KEY_BASE`, and the storage key of Azure and the routing key of
+  PagerDuty with the vendor in the name;
+- `api.key=...`, `private-key: ...` and `api_keys=...` in text.
+
+Names that hold data stay readable: `primary_key`, `sort_key`, `partition_key`,
+`foreign_key`, `cache_key`, `idempotency_key`, `public_key`, `storage_key`,
+`routing_key` and a bare `key`.
+
+### Fixed
+
+- JSON text stays JSON when a number in it is masked. `{"pan":4111111111111111}`
+  became `{"pan":**** **** **** 1111}`, which no parser reads; now it is
+  `{"pan":"**** **** **** 1111"}`. It works for whole documents, for each line of
+  a JSON log and for JSON inside a JSON string.
+- `{"password":12345678}` lost its closing bracket, and so did
+  `{"token":null}`, where nothing is secret. The first is now
+  `{"password":"***"}`, and `null`, `true` and `false` stay as they are.
+
+All six engines behave the same: 28 new conformance cases, 327 in all. Findings
+are identical to 1.18.0 on the 5,596 Gretel texts, so F1 is unchanged.
+
+A vault still puts a placeholder in place of a number without quotes, so
+`restore` gives back the same text.
+
 ## 1.18.0 (2026-12-26)
 
 ### LangChain agents, in Python and JavaScript

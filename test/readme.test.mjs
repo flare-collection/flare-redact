@@ -15,7 +15,7 @@ test('the detector badge counts the detectors that ship', () => {
 });
 
 test('the language badge matches the flag row', () => {
-  const badge = Number(readme.match(/badge\/languages-(\d+)-/)?.[1]);
+  const badge = Number(readme.match(/badge\/human%20languages-(\d+)-/)?.[1]);
   const flagRow = readme.split('\n').find((line) => /^\s*🇬🇧/.test(line)) ?? '';
   const flags = flagRow.match(/(?:\p{Regional_Indicator}{2})/gu) ?? [];
   assert.equal(flags.length, badge);
@@ -30,6 +30,13 @@ test('version and CI badges are live, never typed by hand', () => {
 
 test('the README uses no long dashes', () => {
   assert.doesNotMatch(readme, /[\u2013\u2014]/);
+});
+
+test('the README says which detectors only the JavaScript engine has', () => {
+  const pack = JSON.parse(readFileSync(new URL('../spec/detectors.json', import.meta.url), 'utf8')).detectors;
+  const text = readme.replace(/\s+/g, ' ');
+  assert.ok(text.includes(`${DETECTORS.filter((d) => d.default).length} are on by default`));
+  assert.ok(text.includes(`The other five engines have ${pack.length}:`));
 });
 
 const guide = readFileSync(new URL('../docs/guide.md', import.meta.url), 'utf8');

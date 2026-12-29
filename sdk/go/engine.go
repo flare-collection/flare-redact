@@ -612,6 +612,9 @@ func (p *Policy) scanString(text string) ([]hit, error) {
 			if source != nil {
 				start, end = source[ns], source[ne-1]+1
 			}
+			if detector.keep != nil {
+				end = endOfJSONNumber(text, start, end, detector.keep)
+			}
 			value := text[start:end]
 			if p.allow(value) || (value != normalisedValue && p.allow(normalisedValue)) {
 				continue
@@ -746,9 +749,18 @@ func selectNonOverlapping(hits []hit) []hit {
 // RedactString rewrites one string in a single pass. Replacements are never
 // rescanned, so a mask can never itself be masked.
 func (p *Policy) RedactString(text string) (string, error) {
-	return p.rewrite(text, func(h hit) string { return p.replace(h.value, h.detector) })
+	hits, err := p.scanString(text)
+	if err != nil {
+		return "", err
+	}
+	if len(hits) == 0 {
+		return text, nil
+	}
+	return maskHits(text, hits, func(h hit) string { return p.replace(h.value, h.detector) }), nil
 }
 
+// rewrite puts the replacement of each hit in its place and nothing else; a vault
+// uses it, because what it puts in must restore to the same text.
 func (p *Policy) rewrite(text string, replacement func(hit) string) (string, error) {
 	hits, err := p.scanString(text)
 	if err != nil {

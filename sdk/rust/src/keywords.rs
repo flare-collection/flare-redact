@@ -111,7 +111,9 @@ pub fn secret_keywords() -> Vec<String> {
 /// `max_tokens` stay readable.
 const SENSITIVE_KEY_PATTERN: &str = concat!(
     r"^(?:[\s\S]*(?:pass(?:word|wd|phrase)|secret|token|credentials?|cookies?|mnemonic",
-    r"|(?:api|access|secret|private|encryption|signing|master|client)[_. -]?keys?",
+    r"|(?:api|app|application|access|secret|private|encryption|decryption|signing|master|client|consumer|account|service|service[_. -]?role|admin|auth",
+    r"|session|cookie|server|license|licence|webhook|deploy|integration|subscription|shared|hmac|jwt",
+    r"|azure[_. -]?storage|pagerduty[_. -]?routing)[_. -]?keys?|secret[_. -]?key[_. -]?base",
     r"|session[_. -]?id|credit[_. -]?card|card[_. -]?number|connection[_. -]?string",
     r"|(?:seed|recovery)[_. -]?phrase)",
     r"|(?:[\s\S]*[_. -])?(?:pass|auth|authorization|bearer|csrf|xsrf|jwt|pin|otp|totp|hotp",

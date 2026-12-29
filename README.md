@@ -6,17 +6,27 @@
 
 <p align="center">
   <b>Keep secrets and personal data out of your logs, Sentry, LLM prompts and commits.</b><br>
-  It reads the values, not the field names. Zero dependencies.
+  It checks the values, not only the field names, and it runs in your own process.
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/npm/v/flare-redact?label=npm" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"></a>
+  <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/python/README.md"><img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/go/README.md"><img src="https://img.shields.io/badge/Go-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/rust/README.md"><img src="https://img.shields.io/badge/Rust-333333?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/java/README.md"><img src="https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/dotnet/README.md"><img src="https://img.shields.io/badge/C%23-512BD4?style=for-the-badge&logo=dotnet&logoColor=white" alt="C# and .NET"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/npm/v/flare-redact?label=npm&logo=npm" alt="npm version"></a>
+  <a href="https://pypi.org/project/flare-redact/"><img src="https://img.shields.io/pypi/v/flare-redact?label=PyPI&logo=pypi&logoColor=white" alt="PyPI version"></a>
+  <a href="https://crates.io/crates/flare-redact"><img src="https://img.shields.io/crates/v/flare-redact?label=crates.io&logo=rust" alt="crates.io version"></a>
   <a href="https://github.com/flare-collection/flare-redact/actions/workflows/ci.yml"><img src="https://github.com/flare-collection/flare-redact/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://github.com/flare-collection/flare-redact/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/npm/types/flare-redact.svg" alt="TypeScript">
-  <img src="https://img.shields.io/badge/dependencies-0-brightgreen" alt="Zero dependencies">
-  <img src="https://img.shields.io/badge/detectors-157-4f46e5" alt="157 detectors">
-  <img src="https://img.shields.io/badge/languages-24-4f46e5" alt="24 languages">
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#what-it-catches"><img src="https://img.shields.io/badge/detectors-157-4f46e5" alt="157 detectors"></a>
+  <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#multilingual-secret-vocabulary-and-ids"><img src="https://img.shields.io/badge/human%20languages-24-4f46e5" alt="24 human languages"></a>
 </p>
 
 <p align="center">
@@ -34,13 +44,8 @@
 Someone logs an object, a session token was inside it, and now that token sits
 in your log aggregator, your error tracker and an LLM provider's servers.
 Redaction by field name only hides the fields you remembered to list.
-**flare-redact** looks at the values themselves, so the AWS key pasted into a
-`note` field and the card number inside a stack trace are masked too.
-
-It runs in your process with no model, no service and no dependencies, which
-makes it a lighter alternative to Microsoft Presidio and redact-pii. The same
-detectors ship for [Python, Go, Rust, Java and .NET](#no-node-in-the-stack),
-and all six give the same output on a shared conformance corpus.
+**flare-redact** also looks at the values, so the AWS key pasted into a `note`
+field and the card number inside a stack trace are masked too.
 
 ```js
 import { redact } from 'flare-redact';
@@ -52,29 +57,42 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
 // → { user: 'b***@***', password: '***', note: 'my key is AKIA***' }
 ```
 
-## Highlights
+Datadog's [`pup`](https://github.com/DataDog/pup) CLI uses the Rust crate for
+its opt-in `--enable-pii-redaction`.
 
-- 🔍 **Reads content, not field names.** 157 detectors for API keys, tokens, JWTs,
-  private keys, cards, IBANs, emails and national IDs, checksum-validated
-  wherever a checksum exists.
-- ⚡ **No code change needed.** `node --import flare-redact/register app.js`
-  redacts everything `console` prints: log, warn, error, trace, table, dir and the rest.
-- 🤖 **Private LLM calls.** Wrap the OpenAI or Anthropic client, or add one
-  middleware to the Vercel AI SDK for every provider: the model sees
-  placeholders, your app gets the real values back, streaming included.
-- 🔌 **Fits what you already run.** pino, winston, Sentry, Express, `fetch`,
-  streams, and any SDK through one middleware.
-- 🚫 **Stops leaks before the commit.** A pre-commit hook that scans only the
-  lines you add, and a CI scan with SARIF output.
-- 🌍 **International by default: 24 languages** of secret vocabulary and
-  national ID formats.
-- 🧭 **Keeps your path rules.** The `paths` syntax of fast-redact and pino
+## Install
+
+| Language | Install | Runs on | Plugs into |
+|---|---|---|---|
+| <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black" alt="JavaScript"></a> <a href="https://www.npmjs.com/package/flare-redact"><img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a> | `npm install flare-redact` | Node 20+, Bun, Deno, browsers, edge | everything [below](#works-with) |
+| <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/python/README.md"><img src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white" alt="Python"></a> | `pip install flare-redact` | 3.9+ | `logging`, OpenAI, Anthropic, LangChain, pandas, Polars, DuckDB |
+| <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/go/README.md"><img src="https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white" alt="Go"></a> | `go get github.com/flare-collection/flare-redact/sdk/go` | 1.21+ | `log/slog`, `net/http` |
+| <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/rust/README.md"><img src="https://img.shields.io/badge/Rust-333333?logo=rust&logoColor=white" alt="Rust"></a> | `cargo add flare-redact` | 1.70+ | `serde_json` values |
+| <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/java/README.md"><img src="https://img.shields.io/badge/Java-ED8B00?logo=openjdk&logoColor=white" alt="Java"></a> | [from source](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#python-go-rust-java-and-net) | 11+ | Logback, Log4j 2 |
+| <a href="https://github.com/flare-collection/flare-redact/blob/main/sdk/dotnet/README.md"><img src="https://img.shields.io/badge/C%23-512BD4?logo=dotnet&logoColor=white" alt="C# and .NET"></a> | [from source](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#python-go-rust-java-and-net) | .NET 8, .NET Standard 2.0 | `Microsoft.Extensions.Logging`, Serilog |
+
+All six engines run the same [detector spec](https://github.com/flare-collection/flare-redact/blob/main/spec/SPEC.md) and pass the same
+[conformance suite](https://github.com/flare-collection/flare-redact/tree/main/spec/conformance),
+so a Python service and a Go service mask the same text the same way. The cores
+have no dependencies, except Rust: `regex`, `serde`, `serde_json`, `getrandom`.
+
+## What you get
+
+- **157 detectors** for API keys, tokens, JWTs, private keys, cards, IBANs,
+  emails and national IDs, with a checksum test wherever one exists. 103 are on
+  by default. The other five engines have 148: finding names and addresses from
+  context (`entities`) and wallet seed phrases is JavaScript only.
+- **A key rule that knows look-alikes.** `password`, `x-api-key` and `DD_APP_KEY`
+  are masked; `max_tokens`, `nextPageToken` and `primary_key` stay readable.
+- **Placeholders you can undo.** The model or the vendor sees `[FR_EMAIL_7f2a…]`,
+  your app gets the real value back, streaming included.
+- **Your path rules still work.** The `paths` syntax of fast-redact and pino
   (`items[*].card`, `headers["x-api-key"]`, plus `**.email`) and `remove`, with
-  value detection on top. [Switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/).
-- 🪶 **Zero dependencies.** Node 20+, browsers, edge runtimes, Bun and Deno;
-  `import` or `require`, and a 43 KB gzipped `flare-redact/lite` for the browser.
-- 🐍 **Python, Go, Rust, Java and .NET** engines that run the same detector
-  spec and pass the same conformance suite.
+  value detection on top ([switching guide](https://flare-collection.github.io/flare-redact/guides/migrate-to-flare-redact/)).
+- **No model, no service, no network call.** `import` or `require`, and a 44 KB
+  gzipped `flare-redact/lite` for the browser.
+- **International by default: 24 languages** of secret vocabulary and national
+  ID formats.
 
 <p align="center">
   🇬🇧 🇨🇳 🇮🇳 🇪🇸 🇸🇦 🇫🇷 🇵🇹 🇷🇺 🇯🇵 🇩🇪 🇰🇷 🇹🇷 🇮🇹 🇮🇷 🇵🇱 🇺🇦 🇳🇱 🇻🇳 🇮🇩 🇹🇭 🇬🇷 🇮🇱 🇦🇿 🇷🇴
@@ -82,18 +100,14 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
 
 ## Quick start
 
-```bash
-npm install flare-redact
-```
-
-Then pick the way that suits you:
+After `npm install flare-redact`, pick the way that suits you:
 
 ```bash
 # No code change: everything console prints is redacted
 node --import flare-redact/register app.js
 
 # Let it read your package.json and print the lines to paste
-npx flare-redact init          # openai, @anthropic-ai/sdk, ai, Sentry, pino, winston, express
+npx flare-redact init
 npx flare-redact init --hook   # also stop any commit that adds a secret
 npx flare-redact init --ci     # also scan every pull request
 ```
@@ -105,13 +119,35 @@ npx flare-redact init --ci     # also scan every pull request
 Want more than the defaults? Choose a goal instead of a detector list:
 `{ preset: 'logs' }`, `'llm'`, `'gdpr'` or `'strict'` ([what each adds](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#presets)).
 
-## Where it plugs in
+In Python:
+
+```python
+from flare_redact import create_session
+
+session = create_session(enable=["pii"])
+safe = session.redact("Email the invoice to ada@example.com")
+# Email the invoice to [FR_EMAIL_…]
+session.restore(safe)
+# Email the invoice to ada@example.com
+```
+
+## Works with
+
+Each one links to its setup. Anything else takes one
+[middleware](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#integrate-any-sdk-or-framework).
+
+| Where | Library or tool |
+|---|---|
+| **Logs** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#one-policy-everywhere"><img src="https://img.shields.io/badge/pino-687634?logo=pino&logoColor=white" alt="pino"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#one-policy-everywhere"><img src="https://img.shields.io/badge/winston-333333?" alt="winston"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#no-code-change-at-all"><img src="https://img.shields.io/badge/console-333333?" alt="console"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#one-policy-everywhere"><img src="https://img.shields.io/badge/Express-333333?logo=express&logoColor=white" alt="Express"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#database-query-logs"><img src="https://img.shields.io/badge/Prisma-2D3748?logo=prisma&logoColor=white" alt="Prisma"></a> |
+| **LLM calls** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#redact-prompts-before-they-reach-an-llm"><img src="https://img.shields.io/badge/OpenAI-333333?" alt="OpenAI"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#redact-prompts-before-they-reach-an-llm"><img src="https://img.shields.io/badge/Anthropic-333333?logo=anthropic&logoColor=white" alt="Anthropic"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#every-provider-through-the-vercel-ai-sdk"><img src="https://img.shields.io/badge/Vercel_AI_SDK-333333?logo=vercel&logoColor=white" alt="Vercel AI SDK"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#langchain-agents"><img src="https://img.shields.io/badge/LangChain-1C3C3C?logo=langchain&logoColor=white" alt="LangChain"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#protect-tool-calls-and-mcp-loops"><img src="https://img.shields.io/badge/MCP-333333?logo=modelcontextprotocol&logoColor=white" alt="MCP"></a> |
+| **Coding agents** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway"><img src="https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white" alt="Claude Code"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway"><img src="https://img.shields.io/badge/Codex-333333?" alt="Codex"></a> |
+| **Errors and traces** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#one-policy-everywhere"><img src="https://img.shields.io/badge/Sentry-362D59?logo=sentry&logoColor=white" alt="Sentry"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#one-policy-everywhere"><img src="https://img.shields.io/badge/OpenTelemetry-425CC7?logo=opentelemetry&logoColor=white" alt="OpenTelemetry"></a> |
+| **Commits and CI** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in"><img src="https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fail-a-build-when-a-secret-sneaks-in"><img src="https://img.shields.io/badge/pre--commit-FAB040?logo=precommit&logoColor=black" alt="pre-commit"></a> |
+| **Data** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-data-frames-and-sql-tables"><img src="https://img.shields.io/badge/pandas-150458?logo=pandas&logoColor=white" alt="pandas"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-data-frames-and-sql-tables"><img src="https://img.shields.io/badge/Polars-0075FF?logo=polars&logoColor=white" alt="Polars"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-data-frames-and-sql-tables"><img src="https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black" alt="DuckDB"></a> |
+| **Test recordings** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-test-recordings-and-snapshots"><img src="https://img.shields.io/badge/Vitest-6E9F18?logo=vitest&logoColor=white" alt="Vitest"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-test-recordings-and-snapshots"><img src="https://img.shields.io/badge/Polly.js-333333?" alt="Polly.js"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-test-recordings-and-snapshots"><img src="https://img.shields.io/badge/vcrpy-333333?" alt="vcrpy"></a> |
+| **Without code changes** | <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fluent-bit"><img src="https://img.shields.io/badge/Fluent_Bit-49BDA5?logo=fluentbit&logoColor=white" alt="Fluent Bit"></a> <a href="https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway"><img src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white" alt="Docker"></a> |
 
 ### Logs
-
-ORM query logs too: Prisma, Drizzle, TypeORM, Knex and Sequelize hooks from
-`flare-redact/db` mask bound parameters by the column they go into, so the
-password in `["ada@example.com", "hunter2"]` is caught ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#database-query-logs)).
 
 ```js
 import pino from 'pino';
@@ -125,6 +161,10 @@ log.info({ user: 'bob@corp.com', token: 'ghp_…' }, 'login');
 winston: `format: winston.format.combine(winstonFormat(winston), winston.format.json())`
 with `winstonFormat` from `flare-redact/winston`. Plain `console` has
 `wrapConsole()` or the `--import` flag above.
+
+ORM query logs too: Prisma, Drizzle, TypeORM, Knex and Sequelize hooks from
+`flare-redact/db` mask bound parameters by the column they go into, so the
+password in `["ada@example.com", "hunter2"]` is caught ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#database-query-logs)).
 
 Not sure what turning it on would hide? Run in shadow mode first:
 `FLARE_REDACT_MODE=shadow` leaves the output as it is and prints what would have
@@ -159,7 +199,11 @@ the real values, and the message stream shows them
 from langchain.agents import create_agent
 from flare_redact.langchain import FlareRedactMiddleware  # pip install "flare-redact[langchain]"
 
-agent = create_agent("openai:gpt-5", tools=[send_email], middleware=[FlareRedactMiddleware(enable=["pii"])])
+agent = create_agent(
+    "openai:gpt-5",
+    tools=[send_email],
+    middleware=[FlareRedactMiddleware(enable=["pii"])],
+)
 ```
 
 Tool calls, MCP messages and agent tool boundaries are covered too: see
@@ -178,9 +222,9 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude
 
 For Codex or any OpenAI-compatible agent, use `--upstream https://api.openai.com`
 and `OPENAI_BASE_URL=http://127.0.0.1:8787/v1`. A value keeps the same
-placeholder on every turn, so the provider's prompt cache keeps working: the
-same three-turn Claude Code task cost $0.21 with no gateway, $0.50 through the
-1.15.2 gateway and $0.19 through 1.16.0
+placeholder on every turn, so the provider's prompt cache keeps working: a
+three-turn Claude Code task cost $0.21 without the gateway and $0.19 through it,
+one run each
 ([details](https://github.com/flare-collection/flare-redact/blob/main/docker/README.md#stable-placeholders-for-agents)).
 
 ### Sentry
@@ -215,7 +259,7 @@ Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.18.0
+    rev: v1.18.1
     hooks:
       - id: flare-redact
 ```
@@ -236,35 +280,19 @@ def vcr_config():
 
 ```js
 export default { test: { snapshotSerializers: ['flare-redact/snapshot'] } };  // Vitest
-polly.server.any().on('beforePersist', pollyBeforePersist());                  // Polly.js
+polly.server.any().on('beforePersist', pollyBeforePersist());                  // Polly.js, from 'flare-redact/recording'
 ```
 
 ```bash
 npx flare-redact --har < session.har > session.safe.har                        # any HAR file
 ```
 
-### No Node in the stack?
+### No code change in the service
 
-Collecting logs with Fluent Bit? The [WASM filter](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fluent-bit)
-redacts every record on the node, with no change to the services.
-
-Point any service at the [sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway)
-and it redacts request bodies on the way to OpenAI or Anthropic, with no code
-change. Or use the [Python, Go, Rust, Java and .NET](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#python-go-rust-java-and-net) engines:
-
-```bash
-pip install flare-redact
-```
-
-```python
-from flare_redact import create_session
-
-session = create_session(enable=["pii"])
-safe = session.redact("Email the invoice to ada@example.com")
-```
-
-Data frames and SQL tables too: `frames.redact_frame(df)` for pandas and
-Polars, and `redact(note)` in DuckDB ([details](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#clean-data-frames-and-sql-tables)).
+Fluent Bit collects your logs? The [WASM filter](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#fluent-bit) redacts every
+record on the node. Services that call OpenAI or Anthropic can point at the
+[sidecar gateway](https://github.com/flare-collection/flare-redact/blob/main/docs/guide.md#the-sidecar-gateway), which redacts request bodies on the
+way out, whatever language they are written in.
 
 ## How it compares
 
@@ -365,7 +393,7 @@ Bug reports, new detectors and fixes are welcome: see [CONTRIBUTING.md](https://
 Found a leak that flare-redact missed? Please report it privately through
 [SECURITY.md](https://github.com/flare-collection/flare-redact/blob/main/SECURITY.md).
 
-If flare-redact kept a secret out of your logs, a ⭐ helps other people find it.
+If flare-redact kept a secret out of your logs, a star helps other people find it.
 
 ## License
 

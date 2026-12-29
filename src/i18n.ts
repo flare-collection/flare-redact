@@ -85,6 +85,25 @@ export const SECRET_KEYWORDS: string[] = Array.from(
   ),
 );
 
+/**
+ * Names that end in KEY and hold a credential: `DD_APP_KEY`, `license_key`,
+ * `SUPABASE_SERVICE_ROLE_KEY`, Rails' `SECRET_KEY_BASE`. Shared by the field rule
+ * and by assignments in text. Text takes them only as identifiers, without a
+ * space: `Service keys: stored in the vault` is a sentence.
+ *
+ * Left out on purpose, because they name data and not a secret: `primary_key`,
+ * `sort_key`, `partition_key`, `cache_key`, `foreign_key`, `idempotency_key`,
+ * `public_key`, `storage_key` (a path in a bucket) and `routing_key` (a message
+ * queue topic). Azure's storage key and PagerDuty's routing key count only with
+ * the vendor in the name.
+ */
+const CREDENTIAL_KEY_NAMES =
+  '(?:api|app|application|access|secret|private|encryption|decryption|signing|master|client|consumer|account|service|service[_. -]?role|admin|auth' +
+  '|session|cookie|server|license|licence|webhook|deploy|integration|subscription|shared|hmac|jwt' +
+  '|azure[_. -]?storage|pagerduty[_. -]?routing)[_. -]?keys?|secret[_. -]?key[_. -]?base';
+
+const CREDENTIAL_KEY_IDENTIFIERS = CREDENTIAL_KEY_NAMES.replaceAll('[_. -]', '[_.-]');
+
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -115,7 +134,7 @@ const ASSIGNED_VALUE =
 
 /** `password = value` / `密码: value` in any listed language. Unicode-aware. */
 export function assignmentPattern(): RegExp {
-  const source = `(?:${keywordAlternation()})["'\\\\\\s]*[:=]\\s*${ASSIGNED_VALUE}`;
+  const source = `(?:${keywordAlternation()}|${CREDENTIAL_KEY_IDENTIFIERS})["'\\\\\\s]*[:=]\\s*${ASSIGNED_VALUE}`;
   return new RegExp(expandDottedI(source), 'giu');
 }
 
@@ -146,7 +165,7 @@ const NORMALIZED_KEYWORDS: ReadonlySet<string> = new Set(SECRET_KEYWORDS.map(nor
 export const SENSITIVE_KEY_RE = new RegExp(
   '^(?:' +
     '[\\s\\S]*(?:pass(?:word|wd|phrase)|secret|token|credentials?|cookies?|mnemonic' +
-    '|(?:api|access|secret|private|encryption|signing|master|client)[_. -]?keys?' +
+    `|${CREDENTIAL_KEY_NAMES}` +
     '|session[_. -]?id|credit[_. -]?card|card[_. -]?number|connection[_. -]?string' +
     '|(?:seed|recovery)[_. -]?phrase)' +
     '|(?:[\\s\\S]*[_. -])?(?:pass|auth|authorization|bearer|csrf|xsrf|jwt|pin|otp|totp|hotp|cvv2?|cvc|ssn|dsn|creds|pwd)' +
