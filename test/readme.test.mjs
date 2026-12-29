@@ -15,7 +15,7 @@ test('the detector badge counts the detectors that ship', () => {
 });
 
 test('the language badge matches the flag row', () => {
-  const badge = Number(readme.match(/badge\/languages-(\d+)-/)?.[1]);
+  const badge = Number(readme.match(/badge\/human%20languages-(\d+)-/)?.[1]);
   const flagRow = readme.split('\n').find((line) => /^\s*🇬🇧/.test(line)) ?? '';
   const flags = flagRow.match(/(?:\p{Regional_Indicator}{2})/gu) ?? [];
   assert.equal(flags.length, badge);

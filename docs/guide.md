@@ -63,7 +63,7 @@ import { redact } from 'flare-redact/lite';     // browsers and edge functions
 ```
 
 `flare-redact/lite` is the same API without [free-text entity
-recognition](#free-text-pii-without-a-model), about 43 KB gzipped instead of 73 KB.
+recognition](#free-text-pii-without-a-model), about 44 KB gzipped instead of 74 KB.
 Every secret detector and the pattern detectors for emails, cards, phones and IDs
 are in it; `entities: true` throws `ERR_ENTITIES_UNAVAILABLE` there, and the `llm`
 and `gdpr` presets run without entities.
@@ -194,8 +194,8 @@ and no dependencies of any kind.
 | | Install | Docs |
 |---|---|---|
 | **Go** | `go get github.com/flare-collection/flare-redact/sdk/go` | [`sdk/go`](../sdk/go) |
-| **Java** | `io.github.flare-collection:flare-redact` on Maven Central | [`sdk/java`](../sdk/java) |
-| **.NET** | `dotnet add package FlareRedact` | [`sdk/dotnet`](../sdk/dotnet) |
+| **Java** | from source for now, see below | [`sdk/java`](../sdk/java) |
+| **.NET** | from source for now, see below | [`sdk/dotnet`](../sdk/dotnet) |
 | **Python** | `pip install flare-redact` | [`sdk/python`](../sdk/python) |
 | **Rust** | `cargo add flare-redact` | [`sdk/rust`](../sdk/rust) |
 

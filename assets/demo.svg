@@ -9,7 +9,7 @@
   <line x1="6" y1="60" x2="854" y2="60" stroke="#ffffff" stroke-opacity="0.07"/>
 
   <circle cx="36" cy="86" r="4" fill="#ff7b72"/>
-  <text x="48" y="90" font-size="11" letter-spacing="1.5" fill="#ff7b72">BEFORE — YOUR LOGS</text>
+  <text x="48" y="90" font-size="11" letter-spacing="1.5" fill="#ff7b72">BEFORE: YOUR LOGS</text>
 
   <g font-size="13" xml:space="preserve">
     <text x="30" y="120"><tspan fill="#6e7681">14:02  checkout   user=</tspan><tspan fill="#ff7b72">alice@corp.com</tspan><tspan fill="#6e7681">   card=</tspan><tspan fill="#ff7b72">4242 4242 4242 4242</tspan></text>
@@ -20,7 +20,7 @@
   <line x1="30" y1="200" x2="830" y2="200" stroke="#ffffff" stroke-opacity="0.07" stroke-dasharray="2 4"/>
 
   <circle cx="36" cy="226" r="4" fill="#3fb950"/>
-  <text x="48" y="230" font-size="11" letter-spacing="1.5" fill="#3fb950">AFTER — SAFE TO SHIP</text>
+  <text x="48" y="230" font-size="11" letter-spacing="1.5" fill="#3fb950">AFTER: SAFE TO SHIP</text>
 
   <g font-size="13" xml:space="preserve">
     <text x="30" y="260"><tspan fill="#6e7681">14:02  checkout   user=</tspan><tspan fill="#3fb950">a***@***</tspan><tspan fill="#6e7681">   card=</tspan><tspan fill="#3fb950">**** **** **** 4242</tspan></text>

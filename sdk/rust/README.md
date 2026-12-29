@@ -2,7 +2,7 @@
 
 Hide secrets and PII before they reach a log, a model, or a vendor.
 
-Three dependencies — `regex`, `serde`, `serde_json` — and the same
+Four dependencies (`regex`, `serde`, `serde_json` and `getrandom`) and the same
 [FRS-1 detector spec](https://github.com/flare-collection/flare-redact/blob/main/spec/SPEC.md) as the JavaScript, Python, Go,
 Java and .NET engines, so a policy written once behaves identically in every service you own.
 The [shared conformance corpus](https://github.com/flare-collection/flare-redact/tree/main/spec/conformance/) runs in `cargo test`, so
