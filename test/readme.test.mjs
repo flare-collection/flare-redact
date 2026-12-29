@@ -32,6 +32,13 @@ test('the README uses no long dashes', () => {
   assert.doesNotMatch(readme, /[\u2013\u2014]/);
 });
 
+test('the README says which detectors only the JavaScript engine has', () => {
+  const pack = JSON.parse(readFileSync(new URL('../spec/detectors.json', import.meta.url), 'utf8')).detectors;
+  const text = readme.replace(/\s+/g, ' ');
+  assert.ok(text.includes(`${DETECTORS.filter((d) => d.default).length} are on by default`));
+  assert.ok(text.includes(`The other five engines have ${pack.length}:`));
+});
+
 const guide = readFileSync(new URL('../docs/guide.md', import.meta.url), 'utf8');
 /** GitHub's anchor for a heading. */
 const slug = (heading) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');

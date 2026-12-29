@@ -79,7 +79,9 @@ have no dependencies, except Rust: `regex`, `serde`, `serde_json`, `getrandom`.
 ## What you get
 
 - **157 detectors** for API keys, tokens, JWTs, private keys, cards, IBANs,
-  emails and national IDs, with a checksum test wherever one exists.
+  emails and national IDs, with a checksum test wherever one exists. 103 are on
+  by default. The other five engines have 148: finding names and addresses from
+  context (`entities`) and wallet seed phrases is JavaScript only.
 - **A key rule that knows look-alikes.** `password`, `x-api-key` and `DD_APP_KEY`
   are masked; `max_tokens`, `nextPageToken` and `primary_key` stay readable.
 - **Placeholders you can undo.** The model or the vendor sees `[FR_EMAIL_7f2a…]`,
