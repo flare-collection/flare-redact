@@ -298,6 +298,9 @@ public final class Policy {
                 start = source[ns];
                 end = source[ne - 1] + 1;
             }
+            if (detector.keep != null) {
+                end = JsonText.endOfNumber(text, start, end, detector);
+            }
             String value = text.substring(start, end);
             if (allows(value) || (!value.equals(normalized) && allows(normalized))) {
                 continue;
@@ -379,6 +382,10 @@ public final class Policy {
         return selected;
     }
 
+    /**
+     * Puts the replacement of each hit in its place and nothing else. A vault uses it,
+     * because what it puts in must restore to the same text.
+     */
     String rewrite(String text, Function<Hit, String> replacement) {
         List<Hit> hits = scanHits(text);
         if (hits.isEmpty()) {
@@ -406,7 +413,8 @@ public final class Policy {
         if (text == null) {
             return null;
         }
-        return rewrite(text, hit -> replace.apply(hit.value, hit.detector));
+        List<Hit> hits = scanHits(text);
+        return hits.isEmpty() ? text : JsonText.mask(text, hits, hit -> replace.apply(hit.value, hit.detector));
     }
 
     /**

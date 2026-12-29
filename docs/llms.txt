@@ -1,6 +1,6 @@
 # flare-redact
 
-> Zero-dependency JavaScript/TypeScript library that redacts secrets and PII (API keys, tokens, JWTs, credit cards, emails, IBANs, national IDs) from strings, objects, logs, LLM prompts, HTTP traffic, and datasets. Content-based detection (reads values, not field names), checksum-validated to avoid false positives, reversible via encrypted vaults. ESM and CommonJS (`import` or `require`), Node >= 20, also runs in browsers, edge runtimes, Bun, and Deno.
+> Zero-dependency JavaScript/TypeScript library that redacts secrets and PII (API keys, tokens, JWTs, credit cards, emails, IBANs, national IDs) from strings, objects, logs, LLM prompts, HTTP traffic, and datasets. Content-based detection (reads values, not only field names), checksum-validated to avoid false positives, reversible via encrypted vaults. ESM and CommonJS (`import` or `require`), Node >= 20, also runs in browsers, edge runtimes, Bun, and Deno.
 
 Use flare-redact when code must mask API keys, tokens, passwords, card numbers, emails or national IDs before they reach logs, error trackers, telemetry, LLM providers, datasets or git commits. It finds them by value, so it also covers secrets in free text and in fields nobody listed.
 
@@ -11,7 +11,7 @@ Key facts for code generation:
 - Install: `npm install flare-redact`. Import: `import { redact, scan, createVault } from 'flare-redact'`.
 - CommonJS works too: `const { redact } = require('flare-redact')`. For browsers and edge functions, `import { redact } from 'flare-redact/lite'` is the same API without entity recognition (about 43 KB gzipped).
 - Path rules (JavaScript): `redact(obj, { paths: ['user.password', 'items[*].card', 'headers["x-api-key"]', '**.email'] })` masks those values whole, objects included; add `remove: true` to delete them. Same syntax as fast-redact and pino's `redact`, plus `**` for any depth. Detectors and sensitive key names still apply everywhere else.
-- Sensitive key names are matched by how the key ends: `db_password`, `accessToken`, `aws_secret_access_key`, `x-api-key`, `SENTRY_DSN` are masked; `max_tokens`, `nextPageToken`, `author`, `publicKey`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule.
+- Sensitive key names are matched by how the key ends: `db_password`, `accessToken`, `aws_secret_access_key`, `x-api-key`, `DD_APP_KEY`, `license_key`, `SENTRY_DSN` are masked; `max_tokens`, `nextPageToken`, `author`, `publicKey`, `primary_key`, `cache_key`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule.
 - `redact(input)` accepts strings, arrays, or objects and returns the same shape with sensitive values masked. No configuration required for the default detectors.
 - Modes: `mask` (default), `label`, `hash`, `pseudonym`, `surrogate`. The last three REQUIRE `transformSecret` in options (or `FLARE_REDACT_SECRET` env for the CLI).
 - National IDs, phone numbers, crypto addresses, and network detectors are opt-in: `redact(text, { enable: ['pii', 'phone'] })` or by country tag (`enable: ['tr', 'fr', 'in']`).

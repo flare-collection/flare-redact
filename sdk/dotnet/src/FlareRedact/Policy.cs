@@ -264,6 +264,7 @@ namespace FlareRedact
                     start = source[ns];
                     end = source[ne - 1] + 1;
                 }
+                if (detector.Keep != null) end = JsonText.EndOfNumber(text, start, end, detector);
                 string value = text.Substring(start, end - start);
                 if (Allows(value) || (!string.Equals(value, normalized, StringComparison.Ordinal) && Allows(normalized))) continue;
                 double confidence = ScoreConfidence(detector, text, start, end);
@@ -352,6 +353,10 @@ namespace FlareRedact
             return selected.OrderBy(h => h.Start).ThenBy(h => h.End).ToList();
         }
 
+        /// <summary>
+        /// Puts the replacement of each hit in its place and nothing else. A vault uses it,
+        /// because what it puts in must restore to the same text.
+        /// </summary>
         internal string Rewrite(string text, Func<Hit, string> replacement)
         {
             List<Hit> hits = ScanHits(text);
@@ -375,7 +380,8 @@ namespace FlareRedact
         public string RedactString(string text)
         {
             if (text == null) throw new ArgumentNullException(nameof(text));
-            return Rewrite(text, hit => _replace(hit.Value, hit.Detector));
+            List<Hit> hits = ScanHits(text);
+            return hits.Count == 0 ? text : JsonText.Mask(text, hits, hit => _replace(hit.Value, hit.Detector));
         }
 
         /// <summary>List what would be redacted in one string, and why, ordered by position.</summary>

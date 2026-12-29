@@ -29,6 +29,7 @@ from typing import (
 )
 
 from .crypto import hmac_fingerprint
+from .json_text import ArrayPositions, end_of_json_number, is_json_number, json_number_at
 from .keywords import SENSITIVE_KEY_PATTERN, is_sensitive_key_name, normalize_key_name
 from .ml import secret_probability
 from .pack import Detector, Pack, core_pack, term_boundary_class
@@ -442,6 +443,9 @@ def scan_string(
                 start, end = span_start, span_end
             else:
                 start, end = index_map[span_start], index_map[span_end - 1] + 1
+            keep = getattr(detector, "keep", None)
+            if keep is not None:
+                end = end_of_json_number(text, start, end, keep)
             value = text[start:end]
             if allow(value) or (value != normalized_value and allow(normalized_value)):
                 continue
@@ -497,6 +501,9 @@ def _select_non_overlapping(hits: List[Hit]) -> List[Hit]:
     return selected
 
 
+_DIGITS = frozenset("0123456789")
+
+
 def redact_string(
     text: str,
     detectors: Sequence[Detector],
@@ -508,11 +515,29 @@ def redact_string(
     hits = scan_string(text, detectors, allow, options)
     if not hits:
         return text
+    in_array = ArrayPositions(text)
     out: List[str] = []
     cursor = 0
-    for hit in hits:
+    for index, hit in enumerate(hits):
+        replaced = replace(hit.value, hit.detector)
+        # A mask in place of a bare number would break the JSON around it, so it
+        # becomes a string, sign and fraction included. Findings that end in
+        # anything but a digit are no number.
+        if hit.value[-1:] in _DIGITS:
+            keep = getattr(hit.detector, "keep", None)
+            kept = keep(hit.value) if keep is not None else None
+            prefix = kept[0] if kept is not None else ""
+            at = hit.start + len(prefix)
+            number = json_number_at(text, at, in_array) if replaced.startswith(prefix) else None
+            following = hits[index + 1].start if index + 1 < len(hits) else len(text)
+            if number is not None and cursor <= number.start and hit.end <= number.end <= following:
+                value = text[number.start : at] + replaced[len(prefix) :] + text[hit.end : number.end]
+                out.append(text[cursor : min(hit.start, number.start)] + prefix)
+                out.append(value if is_json_number(value) else number.quote + value + number.quote)
+                cursor = number.end
+                continue
         out.append(text[cursor : hit.start])
-        out.append(replace(hit.value, hit.detector))
+        out.append(replaced)
         cursor = hit.end
     out.append(text[cursor:])
     return "".join(out)

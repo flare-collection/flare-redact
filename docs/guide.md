@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.0#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.1#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.18.0" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.18.1" }
 ```
 
 ```python
@@ -1554,7 +1554,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.18.0
+    rev: v1.18.1
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1619,7 +1619,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.18.0 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.18.1 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1743,8 +1743,12 @@ Plus object values whose **key name** is sensitive are masked regardless of
 content. A key counts when it ends in a credential word (`db_password`,
 `accessToken`, `aws_secret_access_key`, `SENTRY_DSN`, `x-api-key`, `set-cookie`)
 or is one (`pin`, `otp`, `cvv`, `ssn`), in snake, camel, kebab or upper case and
-in 24 languages. Look-alikes stay readable: `max_tokens`, `nextPageToken`,
-`author`, `publicKey`, `secret_name`, `passport`. Check a name with
+in 24 languages. Names in `KEY` count when the word in front makes them a
+credential: `DD_APP_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `license_key`,
+`SECRET_KEY_BASE`. Look-alikes stay readable: `max_tokens`, `nextPageToken`,
+`author`, `publicKey`, `secret_name`, `passport`, `primary_key`, `cache_key`,
+`routing_key` (a topic in RabbitMQ; for PagerDuty add
+`paths: ['**.routing_key']`). Check a name with
 `isSensitiveKeyName('apiSecret')`; the rule is the same in all six engines
 ([spec](../spec/SPEC.md)).
 

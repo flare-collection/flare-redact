@@ -89,6 +89,8 @@ export const EXTRA_DETECTORS: Detector[] = [
     why: 'A storage account key grants full access to the account.',
     pattern: /\bAccountKey=[A-Za-z0-9+/]{86}==/g,
     mask: () => 'AccountKey=***',
+    // `AccountKey=` is an assignment too; this name says more than `generic_assignment`.
+    priority: 1,
     default: true,
     tags: ['secret'],
   },

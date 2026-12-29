@@ -14,7 +14,7 @@ import { redact } from 'flare-redact';
 redact('User alice@corp.com paid with 4242 4242 4242 4242');
 // → 'User a***@*** paid with **** **** **** 4242'
 
-// Objects and arrays keep their shape; detection reads content, not field names.
+// Objects and arrays keep their shape; detection reads content, not only field names.
 redact({ note: 'my aws key is AKIAIOSFODNN7EXAMPLE', password: 'hunter2' });
 // → { note: 'my aws key is AKIA***', password: '***' }
 ```
@@ -73,7 +73,7 @@ openVault(envelope, password): Promise<Array<[placeholder, original]>>
 
 Path rules use fast-redact / pino `redact` syntax plus `**` (any depth). They run before detectors, report as `sensitive_path`, honour `mask`/`mode`/vaults, never mutate input, and throw `ERR_INVALID_PATH` on bad syntax. JavaScript only; the other five engines use key names and detectors. Migrating: `fastRedact({ paths, censor })` → `compilePolicy({ paths, mask })`; deep-redact `list: ['email']` → `paths: ['**.email']`; pino `redact` can stay, add `...pinoRedact()`.
 
-Sensitive key names: a key is masked when it ends in a credential word (`db_password`, `accessToken`, `aws_secret_access_key`, `SENTRY_DSN`, `x-api-key`) or is one (`pin`, `otp`, `cvv`, `ssn`), plus keywords in 24 languages. `max_tokens`, `nextPageToken`, `author`, `publicKey`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule.
+Sensitive key names: a key is masked when it ends in a credential word (`db_password`, `accessToken`, `aws_secret_access_key`, `DD_APP_KEY`, `license_key`, `SENTRY_DSN`, `x-api-key`) or is one (`pin`, `otp`, `cvv`, `ssn`), plus keywords in 24 languages. `max_tokens`, `nextPageToken`, `author`, `publicKey`, `primary_key`, `cache_key`, `routing_key`, `secret_name` stay readable. `isSensitiveKeyName(key)` exposes the rule. In JSON text a masked number becomes a string (`{"pan":4111111111111111}` gives `{"pan":"**** **** **** 1111"}`), so a JSON log line still parses.
 
 ## Detectors
 

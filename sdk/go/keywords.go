@@ -113,7 +113,9 @@ func SecretKeywords() []string {
 // and max_tokens stay readable.
 var sensitiveKeyPattern = regexp.MustCompile(`^(?:` +
 	`[\s\S]*(?:pass(?:word|wd|phrase)|secret|token|credentials?|cookies?|mnemonic` +
-	`|(?:api|access|secret|private|encryption|signing|master|client)[_. -]?keys?` +
+	`|(?:api|app|application|access|secret|private|encryption|decryption|signing|master|client|consumer|account|service|service[_. -]?role|admin|auth` +
+	`|session|cookie|server|license|licence|webhook|deploy|integration|subscription|shared|hmac|jwt` +
+	`|azure[_. -]?storage|pagerduty[_. -]?routing)[_. -]?keys?|secret[_. -]?key[_. -]?base` +
 	`|session[_. -]?id|credit[_. -]?card|card[_. -]?number|connection[_. -]?string` +
 	`|(?:seed|recovery)[_. -]?phrase)` +
 	`|(?:[\s\S]*[_. -])?(?:pass|auth|authorization|bearer|csrf|xsrf|jwt|pin|otp|totp|hotp|cvv2?|cvc|ssn|dsn|creds|pwd)` +

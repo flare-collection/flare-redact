@@ -9,6 +9,9 @@ import {
 import { mapGraph, PathHit } from './graph.js';
 import { applyPaths, compilePaths, REMOVE } from './paths.js';
 import { bytesToHex, hmacSha256Bytes } from './crypto.js';
+import { isJsonDocument } from './json-text.js';
+
+export { isJsonDocument };
 
 export interface Vault {
   redact<T>(input: T): T;
@@ -550,18 +553,6 @@ export function decodeJsonStringContent(text: string): string | undefined {
     out += String.fromCharCode(unit);
   }
   return out;
-}
-
-/** True when `text` is a complete JSON object or array. */
-export function isJsonDocument(text: string): boolean {
-  const first = text.trimStart()[0];
-  if (first !== '{' && first !== '[') return false;
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

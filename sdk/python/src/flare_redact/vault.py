@@ -17,7 +17,6 @@ import bisect
 import hashlib
 import hmac
 import itertools
-import json as _json
 import re
 import secrets
 import threading
@@ -27,6 +26,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Patte
 from .engine import (
     Hit, Options, SensitiveRule, allow_matcher, key_matcher, map_graph, resolve_detectors, scan_string,
 )
+from .json_text import is_json_document
 
 __all__ = [
     "Vault", "Session", "StreamRestorer", "build_restore", "build_json_aware_restore",
@@ -66,7 +66,6 @@ def build_restore(entries: Sequence[Tuple[str, str]]) -> Callable[[str], str]:
 
 _JSON_ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
 _NEEDS_ESCAPE = re.compile(r'["\\\x00-\x1f\ud800-\udfff]')
-_JSON_WHITESPACE = " \t\n\r"
 
 
 def _json_escape(value: str) -> str:
@@ -442,21 +441,6 @@ class _Lock:
 #: that is such a word (``assistant``, ``required``) must not replace it, or the
 #: provider rejects the request (FRS-1 §11).
 _FIXED_WORDS = frozenset({"role", "type", "status", "tool_choice", "truncation"})
-
-
-def _reject_constant(name: str) -> Any:
-    raise ValueError(f"{name} is not JSON")
-
-
-def is_json_document(text: str) -> bool:
-    """True when ``text`` is a complete JSON object or array."""
-    if text.lstrip(_JSON_WHITESPACE)[:1] not in ("{", "["):
-        return False
-    try:
-        _json.loads(text, parse_constant=_reject_constant)
-    except (ValueError, RecursionError):
-        return False
-    return True
 
 
 def build_json_aware_restore(entries: Sequence[Tuple[str, str]]) -> Callable[[str], str]:

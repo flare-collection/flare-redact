@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Keep secrets and personal data out of your logs, Sentry, LLM prompts and commits.</b><br>
-  It reads the values, not the field names. Zero dependencies.
+  It checks the values, not only the field names. Zero dependencies.
 </p>
 
 <p align="center">
@@ -54,7 +54,7 @@ redact({ user: 'bob@corp.com', password: 'hunter2', note: 'my key is AKIAIOSFODN
 
 ## Highlights
 
-- 🔍 **Reads content, not field names.** 157 detectors for API keys, tokens, JWTs,
+- 🔍 **Reads content, not only field names.** 157 detectors for API keys, tokens, JWTs,
   private keys, cards, IBANs, emails and national IDs, checksum-validated
   wherever a checksum exists.
 - ⚡ **No code change needed.** `node --import flare-redact/register app.js`
@@ -215,7 +215,7 @@ Using [pre-commit](https://pre-commit.com)? In `.pre-commit-config.yaml` ([setup
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.18.0
+    rev: v1.18.1
     hooks:
       - id: flare-redact
 ```

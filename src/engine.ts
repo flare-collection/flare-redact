@@ -7,6 +7,7 @@ import { BoundsIndex, mayMatch, regexBounds, type RegexBounds } from './regex-bo
 import { buildTermsDetector, type TermSpec } from './terms.js';
 import { secretProbability } from './ml.js';
 import type { EntityLabel, EntityOptions } from './entities.js';
+import { arrayPositions, endOfJsonNumber, isJsonNumber, jsonNumberAt } from './json-text.js';
 import { ENTITY_LABELS, entitySupport, type EntitySupport } from './entity-hook.js';
 
 export type Mode = 'mask' | 'label' | 'hash' | 'pseudonym' | 'surrogate' | 'fpe';
@@ -557,9 +558,10 @@ export function scanString(
         if (det.reject?.some((pattern) => { pattern.lastIndex = 0; return pattern.test(normalizedValue); })) continue;
         if (det.validate && !det.validate(normalizedValue)) continue;
         const start = normalized.sourceIndex?.[normalizedStart] ?? normalizedStart;
-        const end = normalized.sourceIndex
+        let end = normalized.sourceIndex
           ? (normalized.sourceIndex[normalizedEnd - 1] ?? (normalizedEnd - 1)) + 1
           : normalizedEnd;
+        if (det.keep) end = endOfJsonNumber(text, start, end, det.keep);
         const value = text.slice(start, end);
         if (allow(value) || (value !== normalizedValue && allow(normalizedValue))) continue;
         const confidence = scoreConfidence(det, text, start, end, opts);
@@ -749,12 +751,32 @@ export function redactString(
 ): string {
   const hits = scanString(text, dets, allow, opts);
   if (!hits.length) return text;
+  const inArray = arrayPositions(text);
   let out = '';
   let cursor = 0;
-  for (const h of hits) {
-    out += text.slice(cursor, h.start);
-    out += replace(h.value, h.det, text);
-    cursor = h.end!;
+  for (let i = 0; i < hits.length; i++) {
+    const h = hits[i]!;
+    const start = h.start!;
+    const end = h.end!;
+    const replaced = replace(h.value, h.det, text);
+    // A mask in place of a bare number would break the JSON around it, so it
+    // becomes a string, sign and fraction included. Findings that end in
+    // anything but a digit are no number.
+    if (/[0-9]$/.test(h.value)) {
+      const prefix = h.det.keep?.(h.value)?.[0] ?? '';
+      const at = start + prefix.length;
+      const number = replaced.startsWith(prefix) ? jsonNumberAt(text, at, inArray) : undefined;
+      const next = hits[i + 1]?.start ?? text.length;
+      if (number && cursor <= number.start && end <= number.end && next >= number.end) {
+        const value = text.slice(number.start, at) + replaced.slice(prefix.length) + text.slice(end, number.end);
+        out += text.slice(cursor, Math.min(start, number.start)) + prefix;
+        out += isJsonNumber(value) ? value : number.quote + value + number.quote;
+        cursor = number.end;
+        continue;
+      }
+    }
+    out += text.slice(cursor, start) + replaced;
+    cursor = end;
   }
   return out + text.slice(cursor);
 }

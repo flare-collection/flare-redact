@@ -285,7 +285,9 @@ For a subject string *S* and a resolved, ordered detector list *D*:
       3. Apply `reject` against the captured value.
       4. Apply `validators` against the captured value.
       5. Compute confidence ([§6](#6-confidence)); discard if `< minConfidence`.
-      6. Translate the span to *S* and emit a candidate.
+      6. Translate the span to *S* and emit a candidate. Where it ends with the
+         closing brackets after a JSON number, it ends with the number instead
+         ([§7](#7-replacement-modes)).
       7. **A discarded candidate does not rewind the cursor**: scanning resumes at
          the end of the match that produced it. This is what makes the traversal
          order deterministic and identical in a backtracking engine and in RE2.
@@ -404,6 +406,44 @@ alone, so `DB_PASSWORD=hunter2` becomes `DB_PASSWORD=[REDACTED:generic_assignmen
 and `{"api_key":"k"}` stays valid JSON. Otherwise they apply to the whole
 value. The `mask` mode, a host-supplied mask, and findings are unaffected.
 
+**Numbers in JSON text.** A string may hold JSON, whole or in part: a log line, a
+request body. A mask is not a JSON number, so `{"pan":4111111111111111}` must
+become `{"pan":"**** **** **** 1111"}`. White space here is space, tab, LF and CR,
+and a *number* is `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?`. For a candidate, let *p*
+be its start, or the end of its prefix when the detector's mask has context. The
+**bare number at** *p* is the number that holds *p* and starts where the run of
+characters `[0-9+.eE-]` around *p* starts (at most 64 characters before *p*), if
+`,`, `}` or `]` comes after it and any white space, and one of these holds:
+
+- Before it, past any white space and `[`, comes `:`, and before that, past any
+  white space, a `"`. The quote *q* is `"`. When a `\` stands in front of that `"`
+  (JSON inside a string), *q* is `\"`; when two do, there is no bare number.
+- Before it and any white space comes `[` or `,`, *S* is a JSON document
+  ([§11](#11-vaults-and-reversible-redaction)) and the number is outside its
+  string literals. The quote *q* is `"`.
+
+Two rules use it:
+
+1. *End of a finding.* An unquoted value runs up to white space, a quote or a
+   comma, so in `{"password":12345678}` it takes the bracket along. When the mask
+   has context and the candidate ends in one or more `}` or `]`, optionally
+   followed by one `"`, take the candidate without them. If its secret is exactly
+   the bare number there, by the first condition alone, the candidate ends with
+   the number. The confidence, the allowlist and the reported span see the
+   shorter value.
+2. *Quotes.* Take a candidate that ends in a digit, whose replacement starts with
+   its prefix, and whose bare number at *p* starts no earlier than the previous
+   candidate ends, ends no earlier than this one and no later than the next one
+   starts. Then `redact` replaces the whole number: with the part of it before
+   *p*, the replacement after the prefix, and the part of it after the candidate.
+   That text goes between two *q*, unless it is itself a number without a leading
+   zero, as a pseudonym or a surrogate can be.
+
+A vault does not add quotes: a placeholder must restore to the same text, and a
+number in quotes would come back as a string. A sentence can hold
+`[4111111111111111, 2]` too, which is why an array element counts only in a JSON
+document or as the first element under a member name.
+
 ## 8. Keyed transforms
 
 All keyed output derives from HMAC-SHA256 with the host's `transformSecret`. An
@@ -459,7 +499,10 @@ pseudonyms for astral-plane input should mask those detectors instead.
   ```
   SENSITIVE_KEY_RE =
     [\s\S]*(?:pass(?:word|wd|phrase)|secret|token|credentials?|cookies?|mnemonic
-      |(?:api|access|secret|private|encryption|signing|master|client)[_. -]?keys?
+      |(?:api|app|application|access|secret|private|encryption|decryption|signing|master|client|consumer|account|service|service[_. -]?role|admin|auth
+      |session|cookie|server|license|licence|webhook|deploy|integration|subscription|shared|hmac|jwt
+      |azure[_. -]?storage|pagerduty[_. -]?routing)[_. -]?keys?
+      |secret[_. -]?key[_. -]?base
       |session[_. -]?id|credit[_. -]?card|card[_. -]?number|connection[_. -]?string
       |(?:seed|recovery)[_. -]?phrase)
     |(?:[\s\S]*[_. -])?(?:pass|auth|authorization|bearer|csrf|xsrf|jwt|pin|otp
@@ -471,7 +514,10 @@ pseudonyms for astral-plane input should mask those detectors instead.
   (line breaks are for reading; the pattern has none). The first branch is a key
   that *ends* with a credential word whatever comes before it, so `db_password`,
   `DbPassword`, `accessToken`, `apiSecret` and `aws_secret_access_key` match;
-  camel case needs no splitting because the key is already lower case. The second
+  camel case needs no splitting because the key is already lower case. Names in
+  `KEY` count only with a word in front that makes them a credential: `cache_key`,
+  `primary_key`, `routing_key` and a bare `key` name data. `generic_assignment`
+  finds the same names in text, written without a space. The second
   branch takes short words only whole or after `_`, `-`, `.` or a space, so
   `db_pass` and `user_pin` match while `compass` and `spin` do not. Look-alikes
   such as `author`, `monkey`, `keyboard`, `publicKey`, `tokenizer`, `max_tokens`
