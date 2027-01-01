@@ -132,9 +132,26 @@ const ASSIGNED_VALUE =
   `|'(?:[^'\\\\\\r\\n]|\\\\[^\\r\\n])+'` +
   `|["']?(?:[^\\s"',;&]{4,}|[^\\s"',;&]{1,3}&[^\\s"',;]*)["']?)`;
 
+/** Words before `token` that make it a pagination cursor or a count (SPEC §9). */
+const CURSOR_WORDS = '(?:next|page|continuation|pagination|cursor|sync|resume|max)';
+const ASSIGNS = `["'\\\\\\s]*[:=]`;
+const CURSOR_ASSIGNMENT = `${CURSOR_WORDS}[_.-]?token${ASSIGNS}`;
+
+/** `PAGE_TOKEN=EAAB...` is the access token of a Facebook page, not a cursor. */
+const FACEBOOK_PAGE_TOKEN = `page[_.-]?token${ASSIGNS}\\s*(?:\\\\"|["'])?EAA[A-Za-z0-9]{20,}(?:\\\\"|["'])?`;
+
+/**
+ * `next_token=`, `"nextPageToken":`. assignmentPattern() tries these names before
+ * the keywords and matches only the name, so its detector can reject them and go
+ * on with the value.
+ */
+export const NON_SECRET_TOKEN_ASSIGNMENT_RE = new RegExp(`^${expandDottedI(CURSOR_ASSIGNMENT)}$`, 'iu');
+
 /** `password = value` / `密码: value` in any listed language. Unicode-aware. */
 export function assignmentPattern(): RegExp {
-  const source = `(?:${keywordAlternation()}|${CREDENTIAL_KEY_IDENTIFIERS})["'\\\\\\s]*[:=]\\s*${ASSIGNED_VALUE}`;
+  const source =
+    `${FACEBOOK_PAGE_TOKEN}|${CURSOR_ASSIGNMENT}` +
+    `|(?:${keywordAlternation()}|${CREDENTIAL_KEY_IDENTIFIERS})${ASSIGNS}\\s*${ASSIGNED_VALUE}`;
   return new RegExp(expandDottedI(source), 'giu');
 }
 
@@ -177,8 +194,7 @@ export const SENSITIVE_KEY_RE = new RegExp(
  * credential: `next_token`, `nextPageToken`, `continuation_token`, `max_token`.
  * A key that matches this is not sensitive by name unless it is a keyword.
  */
-export const NON_SECRET_TOKEN_KEY_RE =
-  /^[\s\S]*(?:next|page|continuation|pagination|cursor|sync|resume|max)[_. -]?token$/;
+export const NON_SECRET_TOKEN_KEY_RE = new RegExp(`^[\\s\\S]*${CURSOR_WORDS}[_. -]?token$`);
 
 /**
  * The answer depends on the key alone, and log records repeat the same few

@@ -332,6 +332,29 @@
     ],
     "redact": "password=***"
   },
+  "assignment/facebook-page-token": {
+    "findings": [
+      {
+        "column": 4,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 55,
+        "line": 1,
+        "risk": "critical",
+        "start": 3
+      },
+      {
+        "column": 59,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 113,
+        "line": 1,
+        "risk": "critical",
+        "start": 58
+      }
+    ],
+    "redact": "FB_PAGE_TOKEN=*** {\"page_token\":\"***\"}"
+  },
   "assignment/greek-final-sigma": {
     "findings": [
       {
@@ -433,6 +456,52 @@
       }
     ],
     "redact": "PAſſWORD=***"
+  },
+  "assignment/page-cursor-value-is-scanned": {
+    "findings": [
+      {
+        "column": 12,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 30,
+        "line": 1,
+        "risk": "critical",
+        "start": 11
+      },
+      {
+        "column": 43,
+        "confidence": 0.92,
+        "detector": "github_token",
+        "end": 82,
+        "line": 1,
+        "risk": "critical",
+        "start": 42
+      }
+    ],
+    "redact": "page_token=password=*** pageToken: ghp_***"
+  },
+  "assignment/page-cursors": {
+    "findings": [
+      {
+        "column": 71,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 88,
+        "line": 1,
+        "risk": "critical",
+        "start": 70
+      },
+      {
+        "column": 111,
+        "confidence": 0.92,
+        "detector": "generic_assignment",
+        "end": 122,
+        "line": 1,
+        "risk": "critical",
+        "start": 110
+      }
+    ],
+    "redact": "{\"nextPageToken\":\"abc123\",\"body\":\"{\\\"sync_token\\\":\\\"abc123\\\",\\\"access_token\\\":\\\"***\\\"}\"} next_token=abc123&token=***"
   },
   "assignment/query-ampersand": {
     "findings": [
@@ -4466,6 +4535,210 @@
     ],
     "redact": "api_key=***"
   },
+  "person/vault-same-person": {
+    "vault": {
+      "entries": [
+        [
+          "[PERSON_NAME_1]",
+          "Maria Garcia"
+        ]
+      ],
+      "redacted": "My name is [PERSON_NAME_1] and I call. Name: [PERSON_NAME_1]",
+      "restored": "My name is Maria Garcia and I call. Name: Maria Garcia"
+    }
+  },
+  "person/words-after-the-name": {
+    "findings": [
+      {
+        "column": 12,
+        "confidence": 0.86,
+        "detector": "person_name",
+        "end": 27,
+        "line": 1,
+        "risk": "high",
+        "start": 11
+      },
+      {
+        "column": 43,
+        "confidence": 0.86,
+        "detector": "person_name",
+        "end": 68,
+        "line": 1,
+        "risk": "high",
+        "start": 42
+      },
+      {
+        "column": 83,
+        "confidence": 0.86,
+        "detector": "person_name",
+        "end": 88,
+        "line": 1,
+        "risk": "high",
+        "start": 82
+      }
+    ],
+    "redact": "My name is [REDACTED PERSON] and I call. Name: [REDACTED PERSON] Phone: none, name: [REDACTED PERSON]"
+  },
+  "person/words-after-the-name-label": {
+    "findings": [
+      {
+        "column": 12,
+        "confidence": 0.86,
+        "detector": "person_name",
+        "end": 27,
+        "line": 1,
+        "risk": "high",
+        "start": 11
+      }
+    ],
+    "redact": "My name is [REDACTED:person_name] and I call"
+  },
+  "phone/after-a-time": {
+    "findings": [
+      {
+        "column": 21,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 34,
+        "line": 1,
+        "risk": "high",
+        "start": 20
+      },
+      {
+        "column": 49,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 65,
+        "line": 1,
+        "risk": "high",
+        "start": 48
+      }
+    ],
+    "redact": "2027-01-01 10:00:00 06*** and 10:00:00 00***"
+  },
+  "phone/before-a-date": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 15,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 52,
+        "line": 2,
+        "risk": "high",
+        "start": 37
+      },
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 81,
+        "line": 3,
+        "risk": "high",
+        "start": 64
+      }
+    ],
+    "redact": "+1 *** 2027-01-01T10:00:00Z\n+44*** 2027-01-01\n+99***\n2027-01-01 10:00"
+  },
+  "phone/before-a-number": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 12,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 25,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 41,
+        "line": 1,
+        "risk": "high",
+        "start": 24
+      },
+      {
+        "column": 53,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 68,
+        "line": 1,
+        "risk": "high",
+        "start": 52
+      }
+    ],
+    "redact": "+14*** 1735689600 +33*** 200 15ms, +49*** 42"
+  },
+  "phone/city-numbers": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 15,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 21,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 35,
+        "line": 1,
+        "risk": "high",
+        "start": 20
+      },
+      {
+        "column": 41,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 54,
+        "line": 1,
+        "risk": "high",
+        "start": 40
+      },
+      {
+        "column": 57,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 72,
+        "line": 1,
+        "risk": "high",
+        "start": 56
+      },
+      {
+        "column": 75,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 92,
+        "line": 1,
+        "risk": "high",
+        "start": 74
+      },
+      {
+        "column": 95,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 112,
+        "line": 1,
+        "risk": "high",
+        "start": 94
+      }
+    ],
+    "redact": "+97*** 42, +32*** 42, +36***, +84***, +52***, +54***"
+  },
   "phone/context-window-in-characters": {
     "findings": [
       {
@@ -4494,9 +4767,96 @@
     ],
     "redact": "call me on +90*** tomorrow"
   },
+  "phone/five-digit-groups": {
+    "findings": [
+      {
+        "column": 6,
+        "confidence": 0.86,
+        "detector": "phone",
+        "end": 20,
+        "line": 1,
+        "risk": "high",
+        "start": 5
+      },
+      {
+        "column": 25,
+        "confidence": 0.86,
+        "detector": "phone",
+        "end": 41,
+        "line": 1,
+        "risk": "high",
+        "start": 24
+      },
+      {
+        "column": 45,
+        "confidence": 0.86,
+        "detector": "phone",
+        "end": 60,
+        "line": 1,
+        "risk": "high",
+        "start": 44
+      }
+    ],
+    "redact": "call +91*** or +91***, (+91***"
+  },
+  "phone/national-before-a-date": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 14,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 28,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 40,
+        "line": 1,
+        "risk": "high",
+        "start": 27
+      },
+      {
+        "column": 54,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 67,
+        "line": 1,
+        "risk": "high",
+        "start": 53
+      }
+    ],
+    "redact": "(5*** 2027-01-01, 02*** 2027-01-01, 05*** 2027-01-01"
+  },
   "phone/negative-date": {
     "findings": [],
     "redact": "released on 07.24.2026 exactly"
+  },
+  "phone/no-break-space": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 17,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 23,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 39,
+        "line": 1,
+        "risk": "high",
+        "start": 22
+      }
+    ],
+    "redact": "+33*** and +1 ***"
   },
   "phone/parenthesised": {
     "findings": [
@@ -4511,6 +4871,83 @@
       }
     ],
     "redact": "phone (5***"
+  },
+  "phone/statement-lines": {
+    "findings": [],
+    "redact": "Deposit 5,150.00\n2022-04-03 10:18:47 Withdrawal"
+  },
+  "phone/trunk-zero": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 19,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 22,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 38,
+        "line": 1,
+        "risk": "high",
+        "start": 21
+      },
+      {
+        "column": 41,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 60,
+        "line": 1,
+        "risk": "high",
+        "start": 40
+      }
+    ],
+    "redact": "+44***, +44***, +49***"
+  },
+  "phone/twelve-digits": {
+    "findings": [
+      {
+        "column": 1,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 13,
+        "line": 1,
+        "risk": "high",
+        "start": 0
+      },
+      {
+        "column": 16,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 28,
+        "line": 1,
+        "risk": "high",
+        "start": 15
+      },
+      {
+        "column": 31,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 43,
+        "line": 1,
+        "risk": "high",
+        "start": 30
+      },
+      {
+        "column": 46,
+        "confidence": 0.8,
+        "detector": "phone",
+        "end": 59,
+        "line": 1,
+        "risk": "high",
+        "start": 45
+      }
+    ],
+    "redact": "+91***, +44***, +99***, +49***"
   },
   "pinecone/key": {
     "findings": [

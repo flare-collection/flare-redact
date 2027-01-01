@@ -366,13 +366,17 @@ func floatField(spec map[string]interface{}, name string, fallback float64) floa
 
 // buildKeep compiles the context a replace mask marked context keeps: group 1
 // before the secret and group 2 after it (SPEC section 7).
+// contextReplacement: the secret becomes a fixed text between the context before
+// it and after it.
+var contextReplacement = regexp.MustCompile(`^\$1[^$]+(?:\$2)?$`)
+
 func buildKeep(spec map[string]interface{}, where string) (func(string) (string, string, bool), error) {
 	if flag, ok := spec["context"].(bool); !ok || !flag {
 		return nil, fmt.Errorf("%s: mask.context must be true when set", where)
 	}
 	replacement := stringField(spec, "replacement")
-	if stringField(spec, "type") != "replace" || (replacement != "$1***" && replacement != "$1***$2") {
-		return nil, fmt.Errorf("%s: mask.context needs a replace mask whose replacement is $1*** or $1***$2", where)
+	if stringField(spec, "type") != "replace" || !contextReplacement.MatchString(replacement) {
+		return nil, fmt.Errorf("%s: mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2", where)
 	}
 	re, err := compilePattern(stringField(spec, "pattern"), stringField(spec, "flags"), where+" mask", false, anchorFull)
 	if err != nil {

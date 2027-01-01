@@ -350,6 +350,22 @@
     { "name": "json-number/hash", "input": "{\"pan\":4111111111111111,\"password\":12345678}", "options": {"mode": "hash", "transformSecret": "conformance-key"} },
     { "name": "json-number/surrogate", "input": "{\"pan\":4111111111111111,\"password\":12345678}", "options": {"mode": "surrogate", "transformSecret": "conformance-key"} },
     { "name": "json-number/pseudonym", "input": "{\"pan\":4111111111111111,\"password\":-12345678.25}", "options": {"mode": "pseudonym", "transformSecret": "conformance-key"} },
-    { "name": "json-number/vault-keeps-the-number-bare", "input": "{\"pan\":4111111111111111,\"a\":{\"password\":12345678}}", "checks": ["vault"], "vault": {"placeholderStyle": "readable"} }
+    { "name": "json-number/vault-keeps-the-number-bare", "input": "{\"pan\":4111111111111111,\"a\":{\"password\":12345678}}", "checks": ["vault"], "vault": {"placeholderStyle": "readable"} },
+    { "name": "phone/twelve-digits", "input": "+919876543210, +447911123456, +994501234567, +4915123456789", "options": {"only": ["phone"]} },
+    { "name": "phone/five-digit-groups", "input": "call +91 98765 43210 or +91 (98765) 43210, (+91) 98765-43210", "options": {"only": ["phone"]} },
+    { "name": "phone/before-a-date", "input": "+1 415 555 0132 2027-01-01T10:00:00Z\n+44 7911 123456 2027-01-01\n+994 50 123 45 67\n2027-01-01 10:00", "options": {"only": ["phone"]} },
+    { "name": "phone/before-a-number", "input": "+14155550132 1735689600 +33 6 12 34 56 78 200 15ms, +49 151 23456789 42", "options": {"only": ["phone"]} },
+    { "name": "phone/national-before-a-date", "input": "(555) 123-4567 2027-01-01, 020 7946 0958 2027-01-01, 0532 123 45 67 2027-01-01", "options": {"only": ["phone"]} },
+    { "name": "phone/after-a-time", "input": "2027-01-01 10:00:00 06 12 34 56 78 and 10:00:00 0044 20 7946 0958", "options": {"only": ["phone"]} },
+    { "name": "phone/city-numbers", "input": "+971 4 123 4567 42, +32 2 123 45 67 42, +36 1 234 5678, +84 24 3825 3303, +52 1 55 1234 5678, +54 9 11 1234-5678", "options": {"only": ["phone"]} },
+    { "name": "phone/trunk-zero", "input": "+44 (0)20 7946 0958, +44 020 7946 0958, +49 (0) 151 23456789", "options": {"only": ["phone"]} },
+    { "name": "phone/no-break-space", "input": "+33\u00a06\u00a012\u00a034\u00a056\u00a078 and +1\u00a0(415)\u00a0555-0132", "options": {"only": ["phone"]} },
+    { "name": "phone/statement-lines", "input": "Deposit 5,150.00\n2022-04-03 10:18:47 Withdrawal", "options": {"only": ["phone"]} },
+    { "name": "assignment/page-cursors", "input": "{\"nextPageToken\":\"abc123\",\"body\":\"{\\\"sync_token\\\":\\\"abc123\\\",\\\"access_token\\\":\\\"abc123\\\"}\"} next_token=abc123&token=abc123" },
+    { "name": "assignment/page-cursor-value-is-scanned", "input": "page_token=password=hunter2222 pageToken: ghp_1234567890abcdefghijklmnopqrstuvwxyz" },
+    { "name": "assignment/facebook-page-token", "input": "FB_PAGE_TOKEN=EAABsbCS1iHgBO0abcdefghijklmnopqrstuvwxyz {\"page_token\":\"EAABsbCS1iHgBO0abcdefghijklmnopqrstuvwxyz\"}" },
+    { "name": "person/words-after-the-name", "input": "My name is Maria Garcia and I call. Name: Ludwig van Beethoven Phone: none, name: wei ma", "options": {"only": ["person_name"]} },
+    { "name": "person/words-after-the-name-label", "input": "My name is Maria Garcia and I call", "options": {"only": ["person_name"], "mode": "label"} },
+    { "name": "person/vault-same-person", "input": "My name is Maria Garcia and I call. Name: Maria Garcia", "options": {"only": ["person_name"]}, "checks": ["vault"], "vault": {"placeholderStyle": "readable"} }
   ]
 }

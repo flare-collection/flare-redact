@@ -180,7 +180,7 @@
             "flags": { "type": "string", "enum": ["", "i"] },
             "context": {
               "type": "boolean",
-              "description": "The text the replacement keeps ($1 before, $2 after) is context such as a key name, scheme, user name or quotes, not the secret. Requires a replacement of $1*** or $1***$2. Modes other than mask, and vault placeholders, then replace only the rest."
+              "description": "The text the replacement keeps ($1 before, $2 after) is context such as a key name, scheme, user name or quotes, not the secret. Requires a replacement of $1<text> or $1<text>$2, where <text> holds no $. Modes other than mask, and vault placeholders, then replace only the rest."
             }
           },
           "required": ["type", "pattern", "replacement"],

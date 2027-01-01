@@ -396,8 +396,8 @@ detector, and takes precedence over `mode`.
 **Context.** Some matches carry text that is not the secret: the key name in
 `DB_PASSWORD=hunter2`, the scheme in `Authorization: ApiKey k`, the user in a
 URL, the quotes around a JSON value. A `replace` mask marks this with
-`"context": true`; its `replacement` must then be `$1***` or `$1***$2` (a pack
-that sets it on any other mask is invalid). When `pattern` fully matches the
+`"context": true`; its `replacement` must then be `$1`, a text without `$` such
+as `***`, and optionally `$2` (a pack that sets it on any other mask is invalid). When `pattern` fully matches the
 value, group 1 is a prefix of it, group 2 (empty when the replacement does not
 use it) is a suffix of it, and the two together are shorter than the value,
 the text between them is the **secret**. The `label`, `hash`, `pseudonym` and

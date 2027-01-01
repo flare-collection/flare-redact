@@ -252,8 +252,8 @@ function expandReplacement(template: string, match: RegExpExecArray): string {
  */
 function buildKeep(spec: PackDetector['mask'], where: string): NonNullable<Detector['keep']> {
   if (spec.context !== true) throw new PackError(`${where}: mask.context must be true when set`);
-  if (spec.type !== 'replace' || (spec.replacement !== '$1***' && spec.replacement !== '$1***$2')) {
-    throw new PackError(`${where}: mask.context needs a replace mask whose replacement is $1*** or $1***$2`);
+  if (spec.type !== 'replace' || !/^\$1[^$]+(?:\$2)?$/.test(String(spec.replacement))) {
+    throw new PackError(`${where}: mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2`);
   }
   return contextKeeper(compile(String(spec.pattern), {
     where: `${where} mask`,

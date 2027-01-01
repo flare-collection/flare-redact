@@ -203,11 +203,11 @@ The Python and Rust engines are on PyPI and crates.io. To run a commit that is
 not released yet, or to pin a tag, install them from this repository:
 
 ```bash
-pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.1#subdirectory=sdk/python"
+pip install "flare-redact @ git+https://github.com/flare-collection/flare-redact@v1.18.2#subdirectory=sdk/python"
 ```
 
 ```toml
-flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.18.1" }
+flare-redact = { git = "https://github.com/flare-collection/flare-redact", tag = "v1.18.2" }
 ```
 
 ```python
@@ -1554,7 +1554,7 @@ not, as long as Node 20 or newer is on the PATH:
 ```yaml
 repos:
   - repo: https://github.com/flare-collection/flare-redact
-    rev: v1.18.1
+    rev: v1.18.2
     hooks:
       - id: flare-redact        # only the lines being added, like --staged
 ```
@@ -1619,7 +1619,7 @@ reports never echo the matched secret value:
   with:
     node-version: 24
 - name: Scan project text files
-  run: npx --yes --package flare-redact@1.18.1 flare-redact --scan . --exclude package-lock.json
+  run: npx --yes --package flare-redact@1.18.2 flare-redact --scan . --exclude package-lock.json
 ```
 
 The scan runs on the GitHub runner, reports safe file and source locations, and
@@ -1737,7 +1737,7 @@ Opt in with `enable`:
 | `vehicle` | VINs (checksum-validated) |
 | `network` | IPs, MAC addresses, coordinates, internal URLs |
 | `entities` | people, addresses, phones, personal dates, account numbers, handles, personal URLs and secrets in prose, without a model ([details](#free-text-pii-without-a-model)) |
-| `phone` | E.164 and formatted national numbers (`+90 532 123 45 67`, `(555) 123-4567`, `0532 123 45 67`); digit-count validated, date-safe |
+| `phone` | E.164 and formatted national numbers (`+90 532 123 45 67`, `(555) 123-4567`, `0532 123 45 67`); digit-count validated, and a date or a count right after the number is left alone |
 
 Plus object values whose **key name** is sensitive are masked regardless of
 content. A key counts when it ends in a credential word (`db_password`,
