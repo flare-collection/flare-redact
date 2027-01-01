@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.18.2 (2027-01-01)
+
+### Leak fixed: phone numbers in log lines, and in every engine but JavaScript
+
+This concerns you if you turn on `phone` or the `pii` tag, or use the `logs`,
+`llm` or `gdpr` preset.
+
+- **All engines:** a number followed by a date or another number came through.
+  `+1 415 555 0132 2027-01-01T10:00:00Z` stayed as it was, because the pattern
+  took in the date, counted too many digits and gave up. Now the number is masked
+  and the date stays.
+- **Python, Go, Rust, Java, .NET and the Fluent Bit filter:** many numbers with
+  twelve digits were not found at all, such as `+919876543210`,
+  `+447911123456`, `+994501234567` and `+91 98765 43210`. JavaScript found them.
+
+The pattern now knows how long a number is for 76 calling codes, and accepts
+`+91 (98765) 43210`, `(+1) 555-123-4567`, `+44 020 7946 0958` and no-break spaces.
+It no longer reads `5,150.00` and the date on the next line of a bank statement as
+a phone number. A short number in an unusual grouping right before a long number
+can still be missed.
+
+### Fixed
+
+- Page cursors in text stay readable: `"nextPageToken":"abc"` inside JSON text and
+  `next_token=abc` were masked, so an agent could not ask for the next page. As a
+  field they already stayed. Their value is still scanned, and a Facebook
+  `PAGE_TOKEN=EAA...` is still masked.
+- `person_name` took one word too many. "My name is Maria Garcia and I" became
+  "My name is [REDACTED PERSON] I"; now "and" stays. In a vault the same person
+  gets the same placeholder in both sentences.
+
+All six engines behave the same: 16 new conformance cases, 343 in all. Nothing that
+1.18.1 found in names, IBANs or accounts on the 5,596 Gretel texts is lost; phone
+numbers found there went from 598 to 611 of 885 in the portable engines.
+
+For pack authors: a `replace` mask with `context` may use any fixed text, not only
+`***` (`$1[REDACTED PERSON]$2`).
+
 ## 1.18.1 (2026-12-30)
 
 ### Leak fixed: credentials whose name ends in KEY

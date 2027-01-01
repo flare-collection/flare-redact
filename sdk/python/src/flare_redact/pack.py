@@ -258,13 +258,17 @@ def _build_mask(spec: Mapping[str, Any], where: str) -> Callable[[str], str]:
     raise PackError(f"{where}: unknown mask type {kind!r}")
 
 
+#: The secret becomes a fixed text between the context before it and after it.
+_CONTEXT_REPLACEMENT = re.compile(r"\$1[^$]+(?:\$2)?")
+
+
 def _build_keep(spec: Mapping[str, Any], where: str) -> Callable[[str], Optional[Tuple[str, str]]]:
     """The context a ``replace`` mask marked ``context`` keeps: group 1 before the
     secret and group 2 after it (SPEC section 7)."""
     if spec.get("context") is not True:
         raise PackError(f"{where}: mask.context must be true when set")
-    if spec.get("type") != "replace" or spec.get("replacement") not in ("$1***", "$1***$2"):
-        raise PackError(f"{where}: mask.context needs a replace mask whose replacement is $1*** or $1***$2")
+    if spec.get("type") != "replace" or not _CONTEXT_REPLACEMENT.fullmatch(str(spec.get("replacement"))):
+        raise PackError(f"{where}: mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2")
     regex = _compile(str(spec["pattern"]), str(spec.get("flags", "")), f"{where} mask", portable=False)
 
     def keep(value: str) -> Optional[Tuple[str, str]]:

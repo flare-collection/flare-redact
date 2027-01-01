@@ -1,4 +1,4 @@
-import { assignmentPattern } from './i18n.js';
+import { assignmentPattern, NON_SECRET_TOKEN_ASSIGNMENT_RE } from './i18n.js';
 import { LOCALE_DETECTORS } from './locales.js';
 import { EXTRA_DETECTORS } from './extra.js';
 
@@ -139,6 +139,80 @@ export function fnv1a(s: string): string {
   }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
+
+/**
+ * Countries whose numbers have one length after the calling code (the mobile
+ * length where landlines are shorter), by that length.
+ */
+const NATIONAL_LENGTHS: ReadonlyArray<readonly [length: number, callingCodes: string]> = [
+  // Argentina puts a 9 before a mobile number, and Mexico used to put a 1.
+  [10, '1|7|20|30|44|52[\\s.-]?1|52|54[\\s.-]?9|54|57|58|63|90|91|92|98|234|880|964'],
+  // One digit longer: 1300 numbers in Australia, Hanoi and Ho Chi Minh City.
+  [9, '27|31|32|33|34|36|40|41|46|48|51|61[\\s.(-]{0,2}1|61|66|84[\\s.(-]{0,2}2|84|94|212|213|233|251|254|255|256|351|353|375|380|420|421|886|962|966|971|972|992|994|995|996|998'],
+  [8, '45|47|65|216|370|371|373|374|50[2-7]|852|853|965|968|973|974|993'],
+];
+
+/**
+ * A phone number in international form (`+90 532 123 45 67`), with the area code
+ * in parentheses (`(555) 123-4567`), or with a leading 0 (`0532 123 45 67`).
+ * A bare run of digits never matches.
+ *
+ * The shapes with a known length come first. A log line often has a date or a
+ * count right after the number, and a pattern that only says "groups of digits"
+ * takes those in, ends up with too many digits and lets the number through. The
+ * portable engines also keep the first alternative that matches and check the
+ * neighbours afterwards, so every shape ends by taking its last run of digits
+ * whole (`rest`).
+ */
+const PHONE = ((): string => {
+  const sep = '[\\s.-]';
+  const rest = '\\d{0,4}';
+  const area = '(?:[\\s.-]\\(?|\\()';
+  // +44 (0)20 ..., and the same slip without parentheses: +44 020 ...
+  const trunk = '\\)?(?:[\\s.-]?\\(0\\)|[\\s.-]0)?';
+  const code = `\\+[1-9]\\d{0,2}${trunk}`;
+  const international = [
+    '\\+[1-9]\\d{9,14}',
+    // City numbers that are shorter than a mobile one: +971 4 123 4567, +32 2 123 45 67.
+    `\\+(?:20|32|36|63|66|234|353|886|962|971|972)${sep}\\(?[1-9]\\)?${sep}\\d{3,4}${sep}(?:\\d{4}|\\d{2}${sep}\\d{2})${rest}`,
+    ...NATIONAL_LENGTHS.map(
+      ([length, codes]) => `\\+(?:${codes})${trunk}(?:[ \\t\\xa0.()-]{0,2}\\d){${length}}${rest}`,
+    ),
+    `${code}${sep}?\\d{9,13}`,
+    `${code}${area}\\d{2,5}\\)?${sep}\\d{6,10}`,
+    `\\+62${area}\\d{3}\\)?${sep}\\d{4}${sep}\\d{3}${rest}`,
+    `\\+64${area}\\d{2}\\)?${sep}\\d{3}${sep}\\d{3}${rest}`,
+    `${code}${area}0?[1-9]\\d{0,3}\\)?${sep}\\d{3,5}${sep}\\d{4}${rest}`,
+    `\\+[1-9]\\d{0,2}${sep}?(?:\\(\\d{1,5}\\)${sep}?)?\\d{1,5}(?:${sep}?\\d{2,5}){1,4}`,
+  ];
+  const areaCode = [
+    `\\(\\d{2,3}\\)${sep}?\\d{3,5}${sep}\\d{4}${rest}`,
+    `\\(\\d{2,4}\\)${sep}?\\d{2,4}(?:${sep}\\d{2,4}){1,3}`,
+  ];
+  // Not 00 alone: in `10:00:00 06 12 34 56 78` that is the seconds, and in
+  // `5,150.00` before a date the cents.
+  const leadingZero = [
+    `0[1-9]\\d{0,2}${sep}\\d{1,4}${sep}\\d{3,4}${sep}\\d{4}${rest}`,
+    `\\d{2}${sep}\\d{4}${sep}\\d{4}${rest}`,
+    `\\d{3}${sep}\\d{3}${sep}\\d{4}${rest}`,
+    `\\d{4}${sep}\\d{3}${sep}\\d{3}${rest}`,
+    `\\d{2,3}${sep}\\d{3}${sep}\\d{2}${sep}\\d{2}${rest}`,
+    `[1-9](?:${sep}\\d{2}){4}${rest}`,
+    `(?:[1-9]\\d{0,3}|0[1-9]|0\\d{2,3})(?:${sep}\\d{2,4}){2,4}`,
+  ];
+  return `(?:${[...international, ...areaCode].join('|')}|\\b0(?:${leadingZero.join('|')}))(?!\\d)`;
+})();
+
+/**
+ * Words after a labelled name that are not part of it: "My name is Maria Garcia
+ * and I ...", "Name: Maria Garcia Phone: ...". Lower case only for the small
+ * words, because Will, May and Ma are names. They stay in the text.
+ */
+const AFTER_NAME =
+  '[ \\t]+(?:and|but|from|with|who|is|was|are|has|have|for|at|please|my|born|lives|works' +
+  '|pero|desde|que|vive|avec|qui|est|mais|con|che|ve|və|ilə|ama|amma' +
+  '|[Aa]ddress|[Pp]hone|[Ee]-?mail|[Tt]el|[Mm]obile|DOB)';
+const PERSON_MASK = new RegExp(`^()[\\s\\S]+?((?:${AFTER_NAME})*)$`);
 
 /**
  * Phone candidates must carry 8–15 digits (E.164 bounds) and, for national
@@ -381,9 +455,12 @@ export const CORE_DETECTORS: Detector[] = [
     pattern: assignmentPattern(),
     // Everything after the operator and an opening quote, up to a closing quote:
     // a quoted passphrase is masked whole, spaces and all.
+    // A page cursor is not a credential, the same as for a field of that name:
+    // `"nextPageToken":"abc"`. Its value is scanned for what it may hold itself.
     // A literal null, boolean or undefined is no secret: `password: null`, nor is
     // it one with the closing brackets of the JSON around it: `{"token":null}`.
     reject: [
+      NON_SECRET_TOKEN_ASSIGNMENT_RE,
       /^[\s\S]*?(?:"\s*:\s*\[*|[:=]\s*)(?:\\"|["'])?(?:null|nil|none|true|false|undefined)(?:\\"|["'])?[}\]]*$/iu,
       // Empty JSON under the name: `{"tokens":0,"token":[{}]}`.
       /^[\s\S]*?"\s*:\s*[[\]{}]+\\?"?$/u,
@@ -434,12 +511,7 @@ export const CORE_DETECTORS: Detector[] = [
     id: 'phone',
     label: 'Phone number',
     why: 'A phone number is personal data.',
-    // Three shapes: E.164 with optional formatting (+90 532 123 45 67),
-    // a parenthesized area code ((555) 123-4567), or a trunk-0 national number
-    // with separator groups (0532 123 45 67). Bare digit runs never match —
-    // they need a +, parens, or a leading trunk 0 plus separators.
-    pattern:
-      /(?:\+[1-9]\d{0,2}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]?\d{2,4}){1,4}|\(\d{2,4}\)[\s.-]?\d{2,4}(?:[\s.-]\d{2,4}){1,3}|\b0\d{1,4}(?:[\s.-]\d{2,4}){2,4})(?!\d)/g,
+    pattern: new RegExp(PHONE, 'g'),
     validate: phoneValid,
     mask: (m) => (m.startsWith('+') ? m.slice(0, 3) : m.slice(0, 2)) + '***',
     default: false,
@@ -502,7 +574,8 @@ export const CORE_DETECTORS: Detector[] = [
     // Name tokens are joined by spaces or tabs only: "Fatima Haddad\nAddress" is a name and the next field.
     pattern: /(?:full[ _-]?name|customer[ _-]?name|contact[ _-]?name|name|ad[ıi]|isim|nombre|nom|nome|姓名|الاسم)\s*(?:[:=]|\bis\b)\s*["']?([\p{L}][\p{L}'’.-]{1,39}(?:[ \t]+[\p{L}][\p{L}'’.-]{1,39}){1,3})/giu,
     capture: 1,
-    mask: () => '[REDACTED PERSON]',
+    mask: (m) => m.replace(PERSON_MASK, '$1[REDACTED PERSON]$2'),
+    keep: contextKeeper(PERSON_MASK),
     default: false,
     tags: ['pii', 'contextual'],
     risk: 'high',

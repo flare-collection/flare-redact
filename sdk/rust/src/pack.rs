@@ -584,6 +584,15 @@ fn build_mask(spec: &serde_json::Value, context: &str) -> Result<Mask, Error> {
     })
 }
 
+/// `$1<text>` or `$1<text>$2`: the secret becomes a fixed text between the
+/// context before it and after it.
+fn is_context_replacement(replacement: &str) -> bool {
+    replacement
+        .strip_prefix("$1")
+        .map(|rest| rest.strip_suffix("$2").unwrap_or(rest))
+        .is_some_and(|text| !text.is_empty() && !text.contains('$'))
+}
+
 /// The pattern a `replace` mask marked `context` keeps around the secret
 /// (SPEC §7); `None` for every other mask.
 fn build_keep(spec: &serde_json::Value, context: &str) -> Result<Option<Regex>, Error> {
@@ -592,9 +601,9 @@ fn build_keep(spec: &serde_json::Value, context: &str) -> Result<Option<Regex>, 
         return Err(Error::Pack(format!("{context}: mask.context must be true when set")));
     }
     let replacement = json_str(spec, "replacement").unwrap_or_default();
-    if json_str(spec, "type").as_deref() != Some("replace") || (replacement != "$1***" && replacement != "$1***$2") {
+    if json_str(spec, "type").as_deref() != Some("replace") || !is_context_replacement(&replacement) {
         return Err(Error::Pack(format!(
-            "{context}: mask.context needs a replace mask whose replacement is $1*** or $1***$2"
+            "{context}: mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2"
         )));
     }
     Ok(Some(compile(

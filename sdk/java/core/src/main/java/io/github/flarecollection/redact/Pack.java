@@ -458,8 +458,8 @@ public final class Pack {
             throw new PackException(where + ": mask.context must be true when set");
         }
         String replacement = spec.get("replacement") instanceof String ? (String) spec.get("replacement") : "";
-        if (!"replace".equals(spec.get("type")) || !(replacement.equals("$1***") || replacement.equals("$1***$2"))) {
-            throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1*** or $1***$2");
+        if (!"replace".equals(spec.get("type")) || !replacement.matches("\\$1[^$]+(?:\\$2)?")) {
+            throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2");
         }
         String flags = spec.get("flags") instanceof String ? (String) spec.get("flags") : "";
         return compile(string(spec.get("pattern")), flags, where + " mask", false);

@@ -367,9 +367,9 @@ namespace FlareRedact
             if (!spec.ContainsKey("context")) return null;
             if (!(Get(spec, "context") is bool flag) || !flag) throw new PackException(where + ": mask.context must be true when set");
             string replacement = Str(Get(spec, "replacement"));
-            if (Str(Get(spec, "type")) != "replace" || (replacement != "$1***" && replacement != "$1***$2"))
+            if (Str(Get(spec, "type")) != "replace" || !Regex.IsMatch(replacement, @"\A\$1[^$]+(?:\$2)?\z", RegexOptions.CultureInvariant))
             {
-                throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1*** or $1***$2");
+                throw new PackException(where + ": mask.context needs a replace mask whose replacement is $1<text> or $1<text>$2");
             }
             string flags = Get(spec, "flags") as string ?? "";
             return Compile(Str(Get(spec, "pattern")), flags, where + " mask", false, Anchor.Whole);
